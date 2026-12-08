@@ -1,0 +1,28 @@
+{
+  "v": 1,
+  "status": "navigating",
+  "source": "app.comaps.fdroid",
+  "session_state": "OnRoute",
+  "turn": "TURN_RIGHT",
+  "car_direction": "TURN_RIGHT",
+  "pedestrian_direction": "NO_TURN",
+  "exit_num": 0,
+  "dist_to_turn": "350 m",
+  "dist_to_turn_value": "350",
+  "dist_to_turn_unit": "m",
+  "dist_to_target": "8.4 km",
+  "time_left_s": 1620,
+  "eta": "18:09",
+  "current_street": "Schönhauser Allee",
+  "next_street": "Kastanienallee",
+  "completion_percent": 42.5,
+  "dest_title": "Tempelhofer Feld",
+  "updated_ms": 1796661600000,
+  "media": {
+    "available": true,
+    "app": "Spotify",
+    "title": "[Track title]",
+    "artist": "[Artist]",
+    "playing": true
+  }
+}

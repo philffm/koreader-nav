@@ -1,0 +1,240 @@
+package dev.ridelink;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
+import android.content.pm.ServiceInfo;
+import android.database.ContentObserver;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.service.notification.StatusBarNotification;
+import android.util.Log;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+
+/**
+ * Foreground service: keeps the latest CoMaps state and serves it over HTTP
+ * while a ride is on, even with the screen off.
+ */
+public class RideLinkService extends Service {
+    private static final String TAG = "RideLink";
+    private static final String CHANNEL = "ridelink";
+    private static final int NOTIFICATION_ID = 1;
+    private static final long POLL_MS = 2000;
+    private static final long FOCUS_GRACE_MS = 60_000;
+    private static final long IDLE_STOP_MS = 10 * 60_000;
+
+    static volatile boolean running;
+    private static volatile String latestJson = "{\"v\":1,\"status\":\"starting\"}";
+
+    private HandlerThread worker;
+    private Handler handler;
+    private StateServer server;
+    private ContentObserver observer;
+    private String observedPackage;
+    private volatile long lastNavigatingAt = System.currentTimeMillis();
+    private volatile long lastRequestAt = System.currentTimeMillis();
+
+    static String latest() { return latestJson; }
+
+    static void start(Context c) {
+        c.startForegroundService(new Intent(c, RideLinkService.class));
+    }
+
+    static void stop(Context c) {
+        c.stopService(new Intent(c, RideLinkService.class));
+    }
+
+    private final Runnable poll = new Runnable() {
+        @Override public void run() {
+            refresh();
+            handler.postDelayed(this, POLL_MS);
+        }
+    };
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        startInForeground();
+        worker = new HandlerThread("RideLink-worker");
+        worker.start();
+        handler = new Handler(worker.getLooper());
+        server = new StateServer(new StateServer.StateSource() {
+            @Override public String json() {
+                lastRequestAt = System.currentTimeMillis();
+                return latest();
+            }
+            @Override public byte[] turnPng() { return NotificationNav.turnPng(); }
+            @Override public String command(String path) {
+                if (!runCommand(path)) return null;
+                // Apps take a moment to react; answer with a fresh read shortly after.
+                try { Thread.sleep(300); } catch (InterruptedException ignored) { }
+                readNow();
+                return latest();
+            }
+        });
+        try {
+            server.start();
+        } catch (IOException e) {
+            Log.e(TAG, "Could not open port " + StateServer.PORT, e);
+            stopSelf();
+            return;
+        }
+        running = true;
+        handler.post(poll);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        return START_STICKY;
+    }
+
+    /** Re-read CoMaps; (re)attach the change observer if CoMaps was installed or access granted. */
+    private void refresh() {
+        String pkg = NavReader.findComaps(this);
+        if (pkg != null && NavReader.hasAccess(this, pkg) && !pkg.equals(observedPackage)) {
+            unobserve();
+            observer = new ContentObserver(handler) {
+                @Override public void onChange(boolean selfChange) { readNow(); }
+            };
+            try {
+                getContentResolver().registerContentObserver(NavReader.liveUri(pkg), false, observer);
+                observedPackage = pkg;
+            } catch (SecurityException e) {
+                observer = null;
+            }
+        }
+        readNow();
+    }
+
+    /** "media/…", "call/answer|decline", "message/reply|dismiss", "route/<n>", "assistant". */
+    private boolean runCommand(String path) {
+        String[] p = path.split("/", 2);
+        if (p.length == 1) p = new String[]{p[0], ""};
+        switch (p[0]) {
+            case "media": return MediaBridge.command(this, p[1]);
+            case "call": return MediaListener.callCommand(this, p[1]);
+            case "route":
+                try { return Extras.startRoute(this, Integer.parseInt(p[1])); }
+                catch (NumberFormatException e) { return false; }
+            case "assistant": return Extras.assistant(this);
+            case "message":
+                if ("reply".equals(p[1])) return MediaListener.replyToMessage(this);
+                if ("dismiss".equals(p[1])) return MediaListener.dismissMessage();
+                return false;
+            default: return false;
+        }
+    }
+
+    private synchronized void readNow() {
+        JSONObject state = NavReader.read(this);
+        boolean navigating = "navigating".equals(state.optString("status"));
+        // CoMaps first; otherwise another navigation app's notification.
+        StatusBarNotification other = MediaListener.navNotification();
+        if (!navigating && other != null) {
+            try {
+                state = NotificationNav.read(this, other);
+                navigating = true;
+            } catch (JSONException | RuntimeException e) {
+                Log.w(TAG, "Could not read navigation notification", e);
+            }
+        }
+        long now = System.currentTimeMillis();
+        if (navigating) lastNavigatingAt = now;
+
+        // Ride Focus: Do Not Disturb while navigating; off a minute after navigation ends.
+        if (navigating && Prefs.rideFocus(this)) MediaListener.focusOn();
+        else if (now - lastNavigatingAt > FOCUS_GRACE_MS) MediaListener.focusOff();
+
+        try {
+            state.put("media", MediaBridge.read(this));
+            state.put("phone", battery());
+            state.put("focus", MediaListener.focusActive());
+            state.put("call", orNull(MediaListener.callState()));
+            state.put("message", orNull(MediaListener.messageState(this)));
+            state.put("strava", orNull(MediaListener.stravaState()));
+            Extras.maybeCheckRain(this);
+            state.put("rain", Extras.rain() == null ? JSONObject.NULL : Extras.rain());
+            state.put("places", Places.names(this));
+            state.put("can_open_apps", Extras.canOpenApps(this));
+        } catch (JSONException ignored) { }
+        latestJson = state.toString();
+
+        // Nobody navigating and no e-reader asking for a while: stop to save battery.
+        // The next CoMaps route starts RideLink again (auto start).
+        if (Prefs.autoStart(this) && now - lastNavigatingAt > IDLE_STOP_MS && now - lastRequestAt > IDLE_STOP_MS) {
+            stopSelf();
+        }
+    }
+
+    private static Object orNull(JSONObject o) {
+        return o == null ? JSONObject.NULL : o;
+    }
+
+    private JSONObject battery() throws JSONException {
+        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        JSONObject out = new JSONObject();
+        if (b == null) return out;
+        int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+        int status = b.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+        return out.put("battery", level < 0 ? JSONObject.NULL : Math.round(level * 100f / scale))
+                .put("charging", status == BatteryManager.BATTERY_STATUS_CHARGING
+                        || status == BatteryManager.BATTERY_STATUS_FULL);
+    }
+
+    private void unobserve() {
+        if (observer != null) getContentResolver().unregisterContentObserver(observer);
+        observer = null;
+        observedPackage = null;
+    }
+
+    private void startInForeground() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Ride display link",
+                NotificationManager.IMPORTANCE_LOW));
+        PendingIntent open = PendingIntent.getActivity(this, 0,
+                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle("RideLink is on")
+                .setContentText("Sharing CoMaps directions with your e-reader (port " + StateServer.PORT + ")")
+                .setContentIntent(open)
+                .setOngoing(true)
+                .build();
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(NOTIFICATION_ID, n);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        MediaListener.focusOff();
+        if (handler != null) {
+            handler.removeCallbacksAndMessages(null);
+            unobserve();
+        }
+        if (server != null) server.stop();
+        if (worker != null) worker.quitSafely();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}

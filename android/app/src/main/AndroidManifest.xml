@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Rain warning and route start: where you are. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Lets RideLink open CoMaps or the assistant while the phone is in your pocket. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- CoMaps' live navigation provider, one permission per CoMaps build. -->
+    <uses-permission android:name="app.comaps.permission.READ_NAVIGATION_DATA" />
+    <uses-permission android:name="app.comaps.google.permission.READ_NAVIGATION_DATA" />
+    <uses-permission android:name="app.comaps.fdroid.permission.READ_NAVIGATION_DATA" />
+    <uses-permission android:name="app.comaps.huawei.permission.READ_NAVIGATION_DATA" />
+    <uses-permission android:name="app.comaps.debug.permission.READ_NAVIGATION_DATA" />
+    <uses-permission android:name="app.comaps.google.debug.permission.READ_NAVIGATION_DATA" />
+    <uses-permission android:name="app.comaps.fdroid.debug.permission.READ_NAVIGATION_DATA" />
+
+    <!-- Android 11+ hides other apps unless listed here. -->
+    <queries>
+        <package android:name="app.comaps" />
+        <package android:name="app.comaps.google" />
+        <package android:name="app.comaps.fdroid" />
+        <package android:name="app.comaps.huawei" />
+        <package android:name="app.comaps.debug" />
+        <package android:name="app.comaps.google.debug" />
+        <package android:name="app.comaps.fdroid.debug" />
+        <!-- Navigation apps whose notification RideLink can read, to show their name. -->
+        <package android:name="com.google.android.apps.maps" />
+        <package android:name="de.komoot.android" />
+        <package android:name="net.osmand" />
+        <package android:name="net.osmand.plus" />
+        <package android:name="com.strava" />
+        <!-- To show the name of the app that's playing. -->
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@android:drawable/ic_menu_directions"
+        android:allowBackup="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".SharePlaceActivity"
+            android:exported="true"
+            android:label="Save place for e-reader"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".RideLinkService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Serves live navigation from CoMaps to an e-ink bike display on the local network" />
+        </service>
+        <service
+            android:name=".MediaListener"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>
