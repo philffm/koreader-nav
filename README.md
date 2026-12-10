@@ -85,10 +85,16 @@ The plugin finds the phone by itself: on a hotspot, the phone is the reader's ga
 **You need:** an Android phone (8.0 or newer), an e-reader running KOReader (Kindle, Kobo, PocketBook…),
 and [CoMaps](https://github.com/comaps/comaps) 2026.11 or newer (or another navigation app).
 
+Download both from the [latest release](https://github.com/philffm/koreader-nav/releases/latest):
+`RideLink-x.y.z.apk` for the phone and `ridedisplay.koplugin-x.y.z.zip` for the e-reader.
+
+> **Use your own phone hotspot.** RideLink has no password yet: anyone on the same Wi-Fi could read message previews
+> and press the buttons. Don't use it on shared Wi-Fi.
+
 ### Phone
 
-1. Install CoMaps first, then RideLink: build it (see [Develop](#develop)) and run
-   `adb install android/app/build/outputs/apk/debug/app-debug.apk`.
+1. Install CoMaps first, then open the RideLink APK on the phone and allow installing it
+   (Android asks, because it isn't from a store).
 2. Open RideLink and allow:
    - **CoMaps navigation**: reading directions from CoMaps.
    - **Notification access**: media, calls, messages, Strava, other navigation apps.
@@ -101,7 +107,7 @@ With **Auto start** on (the default), you never need to open RideLink again: sta
 
 ### E-reader
 
-1. Copy `koreader/ridedisplay.koplugin` into KOReader's `plugins/` folder (on a Kindle: `koreader/plugins/`) and restart KOReader.
+1. Unzip the plugin and copy the `ridedisplay.koplugin` folder into KOReader's `plugins/` folder (on a Kindle: `koreader/plugins/`) and restart KOReader.
 2. Join the phone's hotspot.
 3. Start a route on the phone. The ride display opens by itself, or open it from Tools → **Ride display** → **Start ride display**.
 4. To close: tap **×**, hold anywhere, or press Back.
@@ -152,6 +158,10 @@ desktop build (macOS builds: the [nightly releases](https://github.com/koreader/
 | `android/…/NotificationNav.java` | Reads other navigation apps' notifications. |
 | `android/…/MediaListener.java`, `MediaBridge.java` | Media, calls, messages, Strava, Ride Focus. |
 | `android/…/RideLinkService.java`, `StateServer.java` | The foreground service and the HTTP server. |
+
+## License
+
+[GNU AGPL v3.0](LICENSE), the same as KOReader.
 
 ## Thanks
 

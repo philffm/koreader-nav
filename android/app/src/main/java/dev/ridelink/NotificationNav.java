@@ -148,15 +148,24 @@ final class NotificationNav {
         return extra instanceof Bitmap ? (Bitmap) extra : null;
     }
 
+    /** Height the arrow is enlarged to; the e-reader shows it a few hundred pixels tall. */
+    private static final int ARROW_PX = 512;
+
     /**
-     * Arrow pixels black, everything else white. Arrows are drawn either on a
-     * transparent background (use the alpha) or on a solid one (use the
-     * difference from the corner colour).
+     * Arrow pixels black, everything else white, with soft edges. Arrows are drawn
+     * either on a transparent background (use the alpha) or on a solid one (use the
+     * difference from the corner colour). The picture is small, so it is enlarged
+     * first: cutting to black and white at the original size looks blocky.
      */
-    static Bitmap toBlackAndWhite(Bitmap src) {
+    static Bitmap toBlackAndWhite(Bitmap source) {
+        Bitmap src = source.copy(Bitmap.Config.ARGB_8888, false);
+        if (src.getHeight() < ARROW_PX) {
+            int width = Math.max(1, Math.round(src.getWidth() * (float) ARROW_PX / src.getHeight()));
+            src = Bitmap.createScaledBitmap(src, width, ARROW_PX, true);
+        }
         int w = src.getWidth(), h = src.getHeight();
         int[] px = new int[w * h];
-        src.copy(Bitmap.Config.ARGB_8888, false).getPixels(px, 0, w, 0, 0, w, h);
+        src.getPixels(px, 0, w, 0, 0, w, h);
         int opaque = 0;
         for (int p : px) if (Color.alpha(p) > 128) opaque++;
         boolean useAlpha = opaque < px.length * 0.85;
@@ -164,17 +173,22 @@ final class NotificationNav {
         int[] out = new int[w * h];
         for (int i = 0; i < px.length; i++) {
             int p = px[i];
-            boolean ink;
+            int ink; // 0 = paper, 255 = full ink
             if (useAlpha) {
-                ink = Color.alpha(p) > 128;
+                ink = ramp(Color.alpha(p), 96, 160);
             } else {
                 int diff = Math.abs(Color.red(p) - Color.red(bg)) + Math.abs(Color.green(p) - Color.green(bg))
                         + Math.abs(Color.blue(p) - Color.blue(bg));
-                ink = diff > 120;
+                ink = ramp(diff, 90, 150);
             }
-            out[i] = ink ? Color.BLACK : Color.WHITE;
+            int grey = 255 - ink;
+            out[i] = Color.rgb(grey, grey, grey);
         }
         return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+    private static int ramp(int value, int from, int to) {
+        return Math.max(0, Math.min(255, (value - from) * 255 / (to - from)));
     }
 
     private static String appLabel(Context context, String pkg) {
