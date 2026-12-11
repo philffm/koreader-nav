@@ -63,9 +63,33 @@ final class MediaBridge {
             }
             PlaybackState s = c.getPlaybackState();
             out.put("playing", s != null && s.getState() == PlaybackState.STATE_PLAYING);
+            // What's next, if the player says (many don't).
+            java.util.List<android.media.session.MediaSession.QueueItem> queue = c.getQueue();
+            if (queue != null && queue.size() > 1) {
+                long current = s == null ? -1 : s.getActiveQueueItemId();
+                int start = 0;
+                for (int i = 0; i < queue.size(); i++) if (queue.get(i).getQueueId() == current) start = i + 1;
+                org.json.JSONArray next = new org.json.JSONArray();
+                for (int i = start; i < queue.size() && next.length() < 5; i++) {
+                    android.media.MediaDescription d = queue.get(i).getDescription();
+                    if (d.getTitle() == null) continue;
+                    next.put(new JSONObject().put("id", queue.get(i).getQueueId()).put("title", d.getTitle().toString())
+                            .put("artist", d.getSubtitle() == null ? "" : d.getSubtitle().toString()));
+                }
+                if (next.length() > 0) out.put("queue", next);
+            }
             // Podcasts and audiobooks: long items get ±30 s instead of previous/next.
             long duration = meta == null ? 0 : meta.getLong(MediaMetadata.METADATA_KEY_DURATION);
             out.put("long_form", duration >= LONG_FORM_MS);
+            // Whole minutes still to play, so the e-reader redraws once a minute at most.
+            if (duration > 0 && s != null && s.getPosition() >= 0) {
+                long position = s.getPosition();
+                if (s.getState() == PlaybackState.STATE_PLAYING && s.getLastPositionUpdateTime() > 0) {
+                    position += (long) ((android.os.SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime())
+                            * s.getPlaybackSpeed());
+                }
+                if (position < duration) out.put("left_min", (duration - position + 59_999) / 60_000);
+            }
         } catch (JSONException ignored) { }
         return out;
     }
@@ -106,6 +130,12 @@ final class MediaBridge {
             return true;
         }
         MediaController c = active(context);
+        if (name.startsWith("queue/")) {
+            if (c == null) return false;
+            try { c.getTransportControls().skipToQueueItem(Long.parseLong(name.substring(6))); }
+            catch (NumberFormatException e) { return false; }
+            return true;
+        }
         if (c != null && ("fwd30".equals(name) || "back30".equals(name))) {
             skip(c, "fwd30".equals(name) ? SKIP_MS : -SKIP_MS);
             return true;

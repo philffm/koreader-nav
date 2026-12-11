@@ -172,4 +172,173 @@ check("can open apps", ready.can_open_apps, true)
 check("no places while navigating", NavState.model({ status = "navigating", turn = "TURN_LEFT", places = { "Home" } }).places, nil)
 check("no rain", NavState.model({ status = "idle", rain = function() end }, nil, { clock = "1" }).header[2], nil)
 
+-- Strava notification, as seen on the phone.
+local sc = NavState.stravaCell("Ride · 0:10 · 0 km", "Auto-Paused")
+check("strava paused label", sc[1], "Paused 0:10")
+check("strava distance", sc[2], "0 km")
+check("strava recording", NavState.stravaCell("Ride · 1:02:33 · 24.5 km", "")[1], "Strava 1:02:33")
+check("strava unknown wording", NavState.stravaCell("Recording", "")[2], "Recording")
+check("strava empty", NavState.stravaCell("", ""), nil)
+
+-- Feedback after a tap.
+check("assistant ok", NavState.feedback("assistant", true), "Assistant opened on your phone. Speak now.")
+check("route name", NavState.feedback("route/1", true, { places = { "Home", "Work" } }), "Opening the route to Work on your phone.")
+check("media silent", NavState.feedback("media/toggle", true), nil)
+check("media failed", NavState.feedback("media/toggle", false), "The phone didn't respond.")
+
+-- Riding context.
+check("headwind", NavState.windNote({ speed = 22, from = 10 }, 0), "Headwind 22 km/h")
+check("tailwind", NavState.windNote({ speed = 30, from = 180 }, 0), "Tailwind 30 km/h")
+check("crosswind across north", NavState.windNote({ speed = 20, from = 80 }, 350), "Crosswind 20 km/h")
+check("calm", NavState.windNote({ speed = 8, from = 0 }, 0), nil)
+check("no heading", NavState.windNote({ speed = 30, from = 0 }, nil), nil)
+-- Barcelona on 7 Dec: sunset is around 16:23 UTC.
+check("dark soon", (NavState.daylightNote(41.3851, 2.1734, DEC7_UTC + 15 * 3600 + 55 * 60) or ""):match("^Dark in %d+ min$") ~= nil, true)
+check("midday", NavState.daylightNote(41.3851, 2.1734, DEC7_UTC + 11 * 3600, 600), nil)
+check("arrive after dark", NavState.daylightNote(41.3851, 2.1734, DEC7_UTC + 14 * 3600, 4 * 3600), "You'll arrive after dark")
+local notes = NavState.placeNotes({ { kind = "water", dist_m = 304 }, { kind = "toilets", dist_m = 1240 } }, { free = 3, dist_m = 80 })
+check("places line", notes[1], "Water 300 m · WC 1.2 km")
+check("docks line", notes[2], "3 free docks, 80 m from goal")
+check("no dock", NavState.placeNotes(nil, { free = 0 })[1], "No free dock near the goal")
+local fast = NavState.model({ status = "navigating", turn = "TURN_LEFT", speed_kmh = 18, current_street = "A",
+    strava = { title = "Ride · 4:00 · 1 km", text = "" } })
+check("speed cell", fast.cells[3][1] .. " " .. fast.cells[3][2], "km/h 18")
+check("strava fourth", fast.cells[4][2], "1 km")
+local done = NavState.model({ status = "idle", places = { "Home" }, arrival = { km = 8.4, min = 31, kmh = 16, arrived = true } })
+check("arrived", done.title, "Arrived")
+check("summary", done.detail, "8.4 km in 31 min · 16 km/h")
+check("places after arrival", done.places[1], "Home")
+
+-- The rider's choice of what to show.
+local base = { status = "navigating", turn = "TURN_LEFT", speed_kmh = 18, current_street = "A",
+    strava = { title = "Ride · 4:00 · 1 km", text = "" }, pois = { { kind = "water", dist_m = 300 } },
+    wind = { speed = 22, from = 0 }, heading = 0, call = { state = "ringing", name = "X" } }
+local function with(display)
+    local s = {}
+    for k, v in pairs(base) do s[k] = v end
+    s.display = display
+    return NavState.model(s)
+end
+local m1 = with({ "strava", "speed", "sky", "pois" })
+check("strava first", m1.cells[3][2], "1 km")
+check("speed second", m1.cells[4][1], "km/h")
+check("sky first", m1.notes[1], "Headwind 22 km/h")
+check("places as a box", m1.marks and m1.marks[1].kind, "water")
+check("media hidden", m1.hide_media, true)
+check("calls off", m1.call, nil)
+local m2 = with({ "media", "comms" })
+check("street stays", m2.cells[3][1], "On")
+check("no notes", m2.notes, nil)
+check("calls on", m2.call ~= nil, true)
+
+-- Places around the arrow.
+local around = {
+    { kind = "water", dist_m = 300, dir = 45 }, { kind = "cafe", dist_m = 450, dir = 45 },
+    { kind = "toilets", dist_m = 500, dir = 180 }, { kind = "repair", dist_m = 600, dir = -90 },
+}
+local marks = NavState.placeMarks(around, "350", "m")
+check("one per slot, none behind", #marks, 2)
+check("nearer keeps the slot", marks[1].kind, "water")
+check("left slot", marks[2].slot, "left")
+check("hidden close to a turn", #NavState.placeMarks(around, "90", "m"), 0)
+check("km is not close", #NavState.placeMarks(around, "1,2", "km"), 2)
+local still = NavState.placeMarks({ { kind = "water", dist_m = 300 }, { kind = "cafe", dist_m = 450 } }, "350", "m")
+check("unknown direction: on top", still[1].slot .. " " .. still[2].slot, "up upleft")
+check("no arrow then", still[1].dir, nil)
+local nav = { status = "navigating", turn = "TURN_LEFT", dist_to_turn = "350 m", pois = around,
+    nearby = around, display = { "pois" } }
+local am = NavState.model(nav)
+check("marks in model", #am.marks, 2)
+check("no text line with marks", am.notes, nil)
+check("no panel unasked", am.panel, nil)
+nav.display = {}
+check("switched off: no marks", NavState.model(nav).marks, nil)
+check("button still lists all", #NavState.model(nav, nil, { places_open = true }).panel.rows, 4)
+nav.nearby = nil
+check("looking", NavState.model(nav, nil, { places_open = true }).panel.empty:match("^Looking") ~= nil, true)
+nav.display, nav.call = { "pois", "comms" }, { state = "ringing" }
+check("no marks during a call", NavState.model(nav).marks, nil)
+
+check("progress", NavState.model({ status = "navigating", completion_percent = 42.7 }).progress, 0.42)
+check("no progress from other apps", NavState.model({ status = "navigating" }).progress, nil)
+
+-- Elevation profile and climbs.
+local flat, hill = {}, {}
+for i = 1, 30 do flat[i] = 40 end
+for i = 1, 30 do hill[i] = 40 + math.max(0, math.min(8, i - 4)) * 6 end -- 6 % for 800 m
+check("flat has no climb", NavState.profileModel({ h = flat, step_m = 100, done_m = 0 }).climb, nil)
+local pm = NavState.profileModel({ h = hill, step_m = 100, done_m = 100 })
+check("climb ahead", pm.climb ~= nil, true)
+check("climb height", pm.climb.up > 35 and pm.climb.up <= 48, true)
+check("climb grade", pm.climb.grade >= 5 and pm.climb.grade <= 6, true)
+check("far from it", NavState.profileModel({ h = hill, step_m = 100, done_m = 2000 }).climb, nil)
+check("done", NavState.profileModel({ h = flat, step_m = 100, done_m = 1450 }).done, 0.5)
+check("bad data", NavState.profileModel({ h = { 1 }, step_m = 100, done_m = 0 }), nil)
+-- Shelter and parking.
+local wet = NavState.model({ status = "navigating", dist_to_turn = "200 m", display = { "pois" },
+    pois = { { kind = "shelter", dist_m = 250, dir = 45 } }, parking = { dist_m = 180, goal_m = 30, dir = -90 } })
+check("two boxes", #wet.marks, 2)
+check("shelter line", wet.notes[1], "Shelter on your way: 250 m")
+check("parking line", wet.notes[2], "Bike parking 30 m from goal")
+
+-- The player's list.
+local q = { status = "navigating", media = { available = true, title = "A", queue = { { id = 7, title = "B" }, { id = 8, title = "" } } } }
+check("queue rows", #NavState.model(q).media.queue, 1)
+check("closed unless asked", NavState.model(q).drawer, nil)
+check("pulled up", NavState.model(q, nil, { queue_open = true }).drawer[1].id, "7")
+q.media.queue = nil
+check("no list, no drawer", NavState.model(q, nil, { queue_open = true }).drawer, nil)
+
+-- Docks at the destination.
+local ds = { status = "navigating", dist_to_turn = "200 m", display = { "pois" },
+    pois = { { kind = "water", dist_m = 100, dir = 0 } },
+    docks = { updated = "18:49", list = { { id = "ab12", name = "Colón", free = 2, bikes = 18, goal_m = 180 },
+        { id = "../x", name = "bad", free = 1 } } } }
+local dm = NavState.model(ds)
+check("plain ids only", #dm.docks.rows, 1)
+check("no boxes with docks", dm.marks, nil)
+check("not asked yet", dm.confirm, nil)
+check("asked", NavState.model(ds, nil, { dock_ask = "ab12" }).confirm.name, "Colón")
+check("dock feedback", NavState.feedback("dock/ab12", true, dm), "Opening the route to Colón on your phone.")
+
+-- The route ahead.
+local rp = { status = "navigating", path = { points = { { 0, 0 }, { 0, 100 }, { 50, 150 } }, turn = { 0, 100 } },
+    pois = { { kind = "water", dist_m = 120, at = { 20, 110 } } } }
+local rm = NavState.model(rp)
+check("path points", #rm.path.points, 3)
+check("place on the path", rm.path.places[1].dist, "120 m")
+check("big line by default", rm.map_big, true)
+check("arrow view on tap", NavState.model(rp, nil, { arrow_view = true }).map_big, nil)
+rp.display = { "pois" }
+check("switched off", NavState.model(rp).path, nil)
+
+-- Cheers.
+local mem = {}
+local function ride(done, left) return { status = "navigating", completion_percent = done, dist_to_target = left } end
+check("nothing at the start", NavState.cheer(ride(10, "8 km"), mem), nil)
+check("half way", NavState.cheer(ride(51, "4.2 km"), mem), "Half way! 4.2 km to go")
+check("only once", NavState.cheer(ride(55, "3.9 km"), mem), nil)
+check("last km", NavState.cheer(ride(90, "950 m"), mem), "Last kilometre!")
+check("reset after the route", NavState.cheer({ status = "idle" }, mem), nil)
+check("opened late: quiet", NavState.cheer(ride(80, "600 m"), mem), nil)
+
+check("time left in words", NavState.model({ status = "idle", media = { available = true, title = "Ep", artist = "A", left_min = 18 } }).media.left,
+    "18 min left")
+
+local with = NavState.model({ status = "navigating", dist_to_turn = "90", dist_to_turn_unit = "m", strava_start = true })
+check("Strava button as a cell", with.cells[#with.cells].action, "strava")
+local without = NavState.model({ status = "navigating", dist_to_turn = "90", dist_to_turn_unit = "m" })
+check("no button unless switched on", without.cells[#without.cells].action, nil)
+
+local tiles = { { name = "Spotify", kind = "media" } }
+check("no app button without apps", NavState.model({ status = "idle" }, nil, { apps_open = true }).apps, nil)
+local screen = NavState.model({ status = "idle", apps = tiles }, nil, { apps_open = true })
+check("app tiles open", screen.apps[1].id, "0")
+check("app button alone until tapped", NavState.model({ status = "idle", apps = tiles }).apps, nil)
+check("app feedback", NavState.feedback("app/0", true, screen), "Opening Spotify on your phone.")
+
+local near = { status = "idle", nearby = { { kind = "water", dist_m = 120, id = "7" } } }
+check("asks before riding to a place", NavState.model(near, nil, { place_ask = "7" }).confirm.action, "place/7")
+check("no question without a tap", NavState.model(near).confirm, nil)
+
 if failures == 0 then print("navstate: all checks passed") else os.exit(1) end

@@ -1,4 +1,4 @@
-"""Fixed demo scenes for the README screenshots (made-up names). Usage: scenes.py <nav|call|message|ready|podcast|gmaps|night>"""
+"""Fixed demo scenes for the README screenshots (made-up names). Usage: scenes.py <nav|call|message|ready|podcast|gmaps|night|docks|map>"""
 import json, sys, time, zlib, struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -14,9 +14,11 @@ NAV = dict(v=1, status="navigating", source="app.comaps", session_state="OnRoute
            current_street="Schönhauser Allee", next_street="Kastanienallee", completion_percent=42.5,
            dest_title="Tempelhofer Feld", **DAY)
 MUSIC = dict(available=True, app="Spotify", title="Morning Ride", artist="The Spokes", playing=True, volume=60, long_form=False)
-PODCAST = dict(available=True, app="Pocket Casts", title="Ep. 42: Climbing in the rain", artist="Bike Talk", playing=True, volume=60, long_form=True)
-COMMON = dict(phone=dict(battery=67, charging=False), focus=True, places=[], can_open_apps=True, rain=None,
-              strava=dict(title="Recording", text="42:10 · 12.6 km"), call=None, message=None)
+PODCAST = dict(available=True, app="Pocket Casts", title="Ep. 42: Climbing in the rain", artist="Bike Talk", playing=True, volume=60, long_form=True, left_min=18)
+COMMON = dict(phone=dict(battery=67, charging=False), focus=True, places=[], can_open_apps=True, rain=None, speed_kmh=17, heading=0, wind=dict(speed=22, **{"from": 10}),
+              pois=[dict(kind="water", dist_m=300, dir=45), dict(kind="cafe", dist_m=450, dir=-90), dict(kind="toilets", dist_m=900, dir=0)],
+              display=["speed", "pois", "sky", "media", "strava", "comms"],
+              strava=dict(title="Ride · 42:10 · 12.6 km", text=""), call=None, message=None)
 
 def scene(name):
     s = dict(NAV, **COMMON, media=MUSIC)
@@ -33,6 +35,47 @@ def scene(name):
     elif name == "podcast":
         s.update(media=PODCAST, turn="TURN_SLIGHT_LEFT", car_direction="TURN_SLIGHT_LEFT", dist_to_turn="90 m",
                  dist_to_turn_value="90", next_street="Brunnenstraße", rain="Rain in 30 min")
+    elif name == "docks":
+        s.update(dist_to_target="450 m", docks=dict(updated="18:49", list=[
+            dict(id="a1", name="Plaza del Ayuntamiento", free=7, bikes=12, goal_m=60),
+            dict(id="b2", name="Calle Colón", free=2, bikes=18, goal_m=180),
+            dict(id="c3", name="Estación del Norte", free=0, bikes=25, goal_m=240)]))
+    elif name == "map":
+        s.update(display=["speed", "map", "pois", "sky", "media", "strava", "comms"])
+        s.update(pois=[dict(kind="water", dist_m=120, dir=45, at=[100, 120]), dict(kind="cafe", dist_m=250, dir=0, at=[40, 190]),
+                       dict(kind="toilets", dist_m=900, dir=-45, at=[-200, 600])])
+        s.update(path=dict(points=[[0, -40], [0, 0], [0, 60], [10, 90], [110, 100], [120, 125], [118, 190], [75, 225], [0, 240], [-15, 280]], turn=[10, 90]))
+    elif name == "places":
+        s.update(places_button=True, nearby=[dict(kind=k, dist_m=d, dir=a) for k, d, a in [
+            ("water", 300, 45), ("toilets", 900, 0), ("cafe", 450, -90), ("bakery", 520, 90),
+            ("pump", 700, -45), ("shop", 800, 45), ("station", 1100, 90), ("shelter", 200, 135)]])
+    elif name == "queue":
+        s["media"] = dict(MUSIC, queue=[dict(id=str(i), title=t, artist=a) for i, (t, a) in enumerate(
+            [("Tailwind", "The Spokes"), ("Cobblestones", "Mara Lenz"), ("Night Ferry", "Kite Club"), ("Uphill", "The Spokes")])])
+    elif name == "arrived":
+        s = dict(v=1, status="idle", source="app.comaps", session_state="RouteNotStarted", **COMMON, media=MUSIC)
+        s.update(arrival=dict(arrived=True, km=12.6, min=42, kmh=18), places=["Home", "Work"])
+    elif name == "climb":
+        s.update(display=["speed", "pois", "sky", "media", "strava", "comms"], profile=dict(
+            h=[10, 11, 12, 12, 14, 18, 24, 31, 39, 45, 48, 48, 46, 42, 40, 41, 43, 44, 44, 45], step_m=100, done_m=200))
+    elif name == "long":
+        s.update(next_street="Carrer de la Mare de Déu dels Desemparats", dist_to_turn="1.2 km", dist_to_turn_value="1.2",
+                 dist_to_turn_unit="km", display=["speed", "map", "pois", "sky", "media", "strava", "comms"],
+                 path=dict(points=[[0, -40], [0, 60], [90, 100], [100, 240]], turn=[0, 60]))
+    elif name == "intl":
+        s.update(next_street="Λεωφόρος Βασιλίσσης Σοφίας · 神宮前通り", media=dict(MUSIC, title="Über den Wolken – Größenwahn", artist="Ærø Straßenmusik"))
+    elif name == "strava":  # switched on in RideLink, not recording yet
+        s.update(strava=None, strava_start=True, speed_kmh=17)
+    elif name == "apps":
+        s.update(apps=[dict(name=n, kind=k) for n, k in [("CoMaps", "nav"), ("Strava", "nav"),
+                 ("Spotify", "media"), ("Pocket Casts", "media")]])
+    elif name == "placeask":  # a place was tapped
+        s.update(display=["speed", "map", "pois", "sky", "media", "strava", "comms"],
+                 pois=[dict(kind="water", dist_m=300, dir=45, id=1), dict(kind="cafe", dist_m=450, dir=270, id=2)])
+    elif name == "cheer":  # half way is crossed while the display watches
+        global SEEN
+        SEEN += 1
+        s.update(completion_percent=45 if SEEN < 2 else 52, dist_to_target="4.2 km")
     elif name == "night":
         s.update(NIGHT)
     elif name == "gmaps":
@@ -59,6 +102,7 @@ def arrow_png(size=128):
 
 ARROW = arrow_png()
 NAME = sys.argv[1]
+SEEN = 0
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass

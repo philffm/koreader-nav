@@ -20,14 +20,17 @@ local ImageWidget = require("ui/widget/imagewidget")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local LeftContainer = require("ui/widget/container/leftcontainer")
 local LineWidget = require("ui/widget/linewidget")
+local OverlapGroup = require("ui/widget/overlapgroup")
 local PluginShare = require("pluginshare")
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local TextWidget = require("ui/widget/textwidget")
 local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
+local Widget = require("ui/widget/widget")
 local bit = require("bit")
 local logger = require("logger")
+local InfoMessage = require("ui/widget/infomessage")
 local NavState = require("navstate")
 local Screen = Device.screen
 
@@ -88,7 +91,7 @@ end
 function RideScreen:updateDimen()
     self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
     local short = math.min(self.dimen.w, self.dimen.h)
-    self.row_h = math.floor(short * 0.13)
+    self.row_h = math.floor(short * 0.15)
     self.header_h = math.floor(short * 0.09)
     self.btn_w = math.floor(short * 0.115)
     self.line = math.max(2, math.floor(short * 0.005))
@@ -104,6 +107,13 @@ function RideScreen:context()
         reader_battery = ok and capacity or nil,
         reader_charging = ok2 and charging or false,
         now = os.time(),
+        dock_ask = self.dock_ask_until and os.time() < self.dock_ask_until and self.dock_ask or nil,
+        arrow_view = self.arrow_view,
+        place_ask = self.place_ask_until and os.time() < self.place_ask_until and self.place_ask or nil,
+        cheer = self.cheer_until and os.time() < self.cheer_until and self.cheer_text or nil,
+        queue_open = self.queue_until ~= nil and os.time() < self.queue_until,
+        apps_open = self.apps_until ~= nil and os.time() < self.apps_until,
+        places_open = self.places_until ~= nil and os.time() < self.places_until,
     }
 end
 
@@ -123,6 +133,9 @@ function RideScreen:poll()
         logger.warn("RideDisplay: fetch failed", state)
         state, err = nil, "Request failed"
     end
+    self.cheers = self.cheers or {}
+    local cheer = NavState.cheer(state, self.cheers)
+    if cheer then self.cheer_text, self.cheer_until = cheer, os.time() + 10 end
     local model = NavState.model(state, err, self:context())
 
     -- Night mode follows sunset at the destination; keep the last answer between routes.
@@ -132,8 +145,10 @@ function RideScreen:poll()
         self.set_night(self.dark)
         self:show(model, true)
     elseif not NavState.same(model, self.model) then
-        -- A new call or message: flash the whole screen so it's noticed.
-        local alert = (model.call and not self.model.call)
+        -- A new call or message: flash the whole screen so it's noticed. Also when a
+        -- route starts or ends, so e-ink keeps no shadow of the old screen.
+        local alert = model.mode ~= self.model.mode
+            or (model.call and not self.model.call)
             or (model.message and (not self.model.message or self.model.message.id ~= model.message.id))
         self:show(model, alert)
     end
@@ -148,12 +163,47 @@ end
 function RideScreen:onTapControl(_, ges)
     local media = self.model.media
     local action = NavState.findRegion(self.regions, ges.pos.x, ges.pos.y)
-        or NavState.hitTest(ges.pos.x, ges.pos.y, self.dimen.w, self.dimen.h, self.row_h, self.btn_w, media)
+        or NavState.hitTest(math.min(ges.pos.x, self.dimen.w - self:margin()), ges.pos.y,
+            self.dimen.w - self:margin(), self.dimen.h, self.row_h, self.btn_w, media)
     if action == "close" then
         self:onClose()
     elseif action == "rotate" then
         self:rotate()
+    elseif action and action:match("^dockask/") then
+        -- Ask first: going to a dock replaces the route.
+        self.dock_ask, self.dock_ask_until = action:sub(9), os.time() + 20
+        self:poll()
+    elseif action and action:match("^placeask/") then
+        self.place_ask, self.place_ask_until = action:sub(10), os.time() + 20
+        self.places_until = nil
+        self:poll()
+    elseif action == "dockno" then
+        self.dock_ask, self.place_ask = nil, nil
+        self:poll()
+    elseif action == "map" then
+        self.arrow_view = not self.arrow_view
+        self:poll()
+    elseif action == "apps" then
+        self.apps_until = not self.model.apps and os.time() + 30 or nil
+        self.places_until, self.queue_until = nil, nil
+        self:poll()
+    elseif action == "queue" then
+        self.queue_until = not self.model.drawer and os.time() + 30 or nil
+        self:poll()
+    elseif action == "places" then
+        -- Open or close the list here; opening also asks the phone to look places up.
+        if self.model.panel then
+            self.places_until = nil
+            self:poll()
+        else
+            self.places_until, self.queue_until, self.apps_until = os.time() + 30, nil, nil
+            self:sendCommand("places")
+        end
     elseif action then
+        if action:match("^media/queue/") then self.queue_until = nil end
+        if action:match("^dock/") then self.dock_ask = nil end
+        if action:match("^place/") then self.place_ask = nil end
+        if action:match("^app/") then self.apps_until = nil end
         self:sendCommand(action)
     end
     return true
@@ -170,9 +220,11 @@ function RideScreen:rotate()
 end
 
 function RideScreen:sendCommand(action)
-    local ok, err = pcall(self.command, action)
-    if not ok then logger.warn("RideDisplay: command failed", action, err) end
+    local ok, done = pcall(self.command, action)
+    if not ok then logger.warn("RideDisplay: command failed", action, done) end
     self:poll() -- show the result right away
+    local text = NavState.feedback(action, ok and done == true, self.model)
+    if text then UIManager:show(InfoMessage:new{ text = text, timeout = 3 }) end
 end
 
 function RideScreen:onKeyPlayPause()
@@ -184,6 +236,55 @@ function RideScreen:onKeyNext()
     local media = self.model.media
     self:sendCommand(media and media.skip and "media/fwd30" or "media/next")
     return true
+end
+
+-- A filled rectangle with round corners.
+local function roundRect(bb, x, y, w, h, r, colour)
+    r = math.max(0, math.min(r, math.floor(h / 2), math.floor(w / 2)))
+    for row = 0, h - 1 do
+        local edge = math.min(row, h - 1 - row)
+        local inset = 0
+        if edge < r then inset = r - math.floor(math.sqrt(r * r - (r - edge - 0.5) ^ 2) + 0.5) end
+        bb:paintRect(x + inset, y + row, w - 2 * inset, 1, colour)
+    end
+end
+
+-- A rounded card around one child, centred. `invert` makes it black with the child in white:
+-- the child is drawn black on white and the card is then flipped, so icons need no white copies.
+local Card = Widget:extend{ width = 0, height = 0, radius = 20, border = 3, invert = false, child = nil }
+
+function Card:getSize()
+    return Geom:new{ w = self.width, h = self.height }
+end
+
+function Card:paintTo(bb, x, y)
+    local w, h, r, border = self.width, self.height, self.radius, self.border
+    if not self.invert then
+        roundRect(bb, x, y, w, h, r, BLACK)
+        roundRect(bb, x + border, y + border, w - 2 * border, h - 2 * border, r - border, WHITE)
+    else
+        bb:paintRect(x, y, w, h, WHITE)
+    end
+    if self.child then
+        local size = self.child:getSize()
+        self.child:paintTo(bb, x + math.floor((w - size.w) / 2), y + math.floor((h - size.h) / 2))
+    end
+    if self.invert then
+        bb:invertRect(x, y, w, h)
+        -- Cut the corners back out of the flipped rectangle.
+        r = math.min(r, math.floor(h / 2), math.floor(w / 2))
+        for row = 0, r - 1 do
+            local inset = r - math.floor(math.sqrt(r * r - (r - row - 0.5) ^ 2) + 0.5)
+            for _, ry in ipairs({ y + row, y + h - 1 - row }) do
+                bb:paintRect(x, ry, inset, 1, WHITE)
+                bb:paintRect(x + w - inset, ry, inset, 1, WHITE)
+            end
+        end
+    end
+end
+
+function Card:free()
+    if self.child and self.child.free then self.child:free() end
 end
 
 local function hline(w, thickness)
@@ -209,18 +310,44 @@ function RideScreen:arrow(model, size)
 end
 
 --- A bordered text button; registers its tap region at (x, y).
+-- A pill-shaped button: black by default, outlined when `inverted`.
 function RideScreen:button(text, w, h, x, y, action, inverted)
     table.insert(self.regions, { x = x, y = y, w = w, h = h, action = action })
     local m = math.floor(h * 0.08)
-    return FrameContainer:new{
-        width = w, height = h, margin = m, padding = 0,
-        bordersize = self.line * 2, radius = math.max(math.floor(h * 0.15), self.line * 6), -- smaller radii leave notches in thick borders
-        background = inverted and WHITE or BLACK,
-        CenterContainer:new{
-            dimen = Geom:new{ w = w - 2 * m - 4 * self.line, h = h - 2 * m - 4 * self.line },
-            TextWidget:new{ text = text, face = face(BOLD, 0.045), fgcolor = inverted and BLACK or WHITE },
-        },
-    }
+    local card_w, card_h = w - 2 * m, h - 2 * m
+    local inner_w, inner_h = card_w - 6 * self.line, card_h - 4 * self.line
+    local label = TextWidget:new{ text = text, face = face(BOLD, 0.045) }
+    if label:getSize().w > inner_w then
+        label:free()
+        -- Long names (saved places) wrap onto two smaller lines, then end in "…".
+        label = TextBoxWidget:new{ text = text, face = face(BOLD, 0.036), width = inner_w,
+            alignment = "center", height = inner_h, height_adjust = true, height_overflow_show_ellipsis = true }
+    end
+    return CenterContainer:new{ dimen = Geom:new{ w = w, h = h },
+        Card:new{ width = card_w, height = card_h, radius = math.floor(card_h / 2), border = self.line * 2,
+            invert = not inverted, child = label } }
+end
+
+--- "350 m": the large number and its small unit on one baseline.
+function RideScreen:distance(value, unit, size, unit_size)
+    local number = TextWidget:new{ text = value, face = face(BOLD, size) }
+    local suffix = TextWidget:new{ text = " " .. unit, face = face(BOLD, unit_size) }
+    -- Both are bottom-aligned boxes: lift the unit by the difference below the baselines.
+    local function below(widget)
+        return widget.getBaseline and widget:getSize().h - widget:getBaseline() or 0
+    end
+    local lift = math.max(0, math.floor(below(number) - below(suffix) + 0.5))
+    return HorizontalGroup:new{ align = "bottom", number,
+        VerticalGroup:new{ align = "left", suffix, VerticalSpan:new{ width = lift } } }
+end
+
+--- The black card at the top of a screen, `h` high with its margin.
+function RideScreen:blackCard(child, h)
+    local short = math.min(self.dimen.w, self.dimen.h)
+    local m = self:margin()
+    return CenterContainer:new{ dimen = Geom:new{ w = self.dimen.w, h = h },
+        Card:new{ width = self.dimen.w - 2 * m, height = h - m, radius = math.floor(short * 0.06),
+            invert = true, child = child } }
 end
 
 function RideScreen:buildHeader(header)
@@ -234,13 +361,28 @@ function RideScreen:buildHeader(header)
         table.insert(self.regions, { x = x, y = 0, w = h, h = h, action = action })
         return CenterContainer:new{ dimen = Geom:new{ w = h, h = h }, self:icon(name, icon) }
     end
-    local n_sq = self.model_for_header and self.model_for_header.can_open_apps and 3 or 2
+    local model = self.model_for_header or {}
+    local mic, pin = model.can_open_apps, model.places_button
+    local tiles = model.apps_button
+    local n_sq = 2 + (mic and 1 or 0) + (pin and 1 or 0) + (tiles and 1 or 0)
     local buttons = HorizontalGroup:new{ align = "center" }
-    if n_sq == 3 then
-        table.insert(buttons, square("mic", "assistant", w - 3 * h - self.line))
+    local x = w - n_sq * h - self.line
+    if tiles then
+        -- The app screen's button is black, so it stands apart from the actions.
+        table.insert(self.regions, { x = x, y = 0, w = h, h = h, action = "apps" })
+        local side = math.floor(h * 0.84)
+        table.insert(buttons, CenterContainer:new{ dimen = Geom:new{ w = h, h = h },
+            Card:new{ width = side, height = side, radius = math.floor(side * 0.25), border = 0, invert = true,
+                child = self:icon("apps", math.floor(side * 0.66)) } })
+        x = x + h
     end
+    if pin then
+        table.insert(buttons, square("pin", "places", x))
+        x = x + h
+    end
+    if mic then table.insert(buttons, square("mic", "assistant", x)) end
     table.insert(buttons, square("rotate", "rotate", w - 2 * h - self.line))
-    table.insert(buttons, LineWidget:new{ dimen = Geom:new{ w = self.line, h = h } })
+    table.insert(buttons, HorizontalSpan:new{ width = self.line })
     table.insert(buttons, square("close", "close", w - h))
 
     -- Only the items that fit, in priority order, so nothing runs under the buttons.
@@ -249,7 +391,8 @@ function RideScreen:buildHeader(header)
         local text = TextWidget:new{ text = item.text, face = face(item.low and BOLD or REGULAR, 0.035),
             fgcolor = item.low and WHITE or BLACK }
         if item.low then
-            text = FrameContainer:new{ background = BLACK, bordersize = 0, padding = math.floor(pad / 4), text }
+            text = FrameContainer:new{ background = BLACK, bordersize = 0, radius = math.floor(h * 0.3),
+                padding = math.floor(pad / 3), padding_left = pad, padding_right = pad, text }
         end
         widgets[i], widths[i] = text, text:getSize().w
     end
@@ -275,31 +418,31 @@ function RideScreen:buildCall(call, y)
     local w = self.dimen.w
     local short = math.min(w, self.dimen.h)
     local pad = math.floor(short * 0.04)
+    local m = self:margin()
     local btn_h = math.floor(short * 0.13)
+    local inner = w - 2 * m - 2 * pad
     local title = VerticalGroup:new{
         align = "left",
-        TextWidget:new{ text = call.title, face = face(REGULAR, 0.04), fgcolor = WHITE },
-        TextWidget:new{ text = call.name, face = face(BOLD, 0.08), fgcolor = WHITE, max_width = w - 2 * pad },
+        TextWidget:new{ text = call.title, face = face(REGULAR, 0.04) },
+        TextWidget:new{ text = call.name, face = face(BOLD, 0.08), max_width = inner },
     }
     local title_h = title:getSize().h
     local by = y + pad + title_h + pad
+    -- Drawn in normal colours inside the black card, which flips them.
     local buttons
     if call.ringing then
-        local bw = math.floor((w - 2 * pad) / 2)
+        local bw = math.floor(inner / 2)
         buttons = HorizontalGroup:new{
-            self:button("Decline", bw, btn_h, pad, by, "call/decline", false),
-            self:button("Answer", bw, btn_h, pad + bw, by, "call/answer", true),
+            self:button("Decline", bw, btn_h, m + pad, by, "call/decline", true),
+            self:button("Answer", bw, btn_h, m + pad + bw, by, "call/answer", false),
         }
     else
         buttons = HorizontalGroup:new{
-            self:button("Hang up", w - 2 * pad, btn_h, pad, by, "call/decline", false),
+            self:button("Hang up", inner, btn_h, m + pad, by, "call/decline", true),
         }
     end
-    local h = pad + title_h + pad + btn_h + pad
-    return FrameContainer:new{
-        background = BLACK, bordersize = 0, margin = 0, padding = pad, padding_top = pad, width = w,
-        VerticalGroup:new{ align = "left", title, VerticalSpan:new{ width = pad }, buttons },
-    }, h
+    local h = pad + title_h + pad + btn_h + pad + m
+    return self:blackCard(VerticalGroup:new{ align = "left", title, VerticalSpan:new{ width = pad }, buttons }, h), h
 end
 
 --- Message strip above the controls: sender, first line, Reply / ✕. Returns widget, height.
@@ -308,54 +451,738 @@ function RideScreen:buildMessage(msg, y)
     local short = math.min(w, self.dimen.h)
     local h = math.floor(short * 0.17)
     local pad = math.floor(short * 0.03)
+    local m = self:margin()
     local bw = math.floor(short * 0.2)
     local n_btn = msg.can_reply and 2 or 1
-    local text_w = w - n_btn * bw - 2 * pad
+    local text_w = w - 2 * m - n_btn * bw - 3 * pad
     local text = VerticalGroup:new{
         align = "left",
         TextWidget:new{ text = msg.from, face = face(BOLD, 0.038), max_width = text_w },
         TextBoxWidget:new{ text = msg.text, face = face(REGULAR, 0.04), width = text_w,
-            height = h - math.floor(short * 0.07), height_overflow_show_ellipsis = true },
+            height = math.floor(short * 0.052), height_overflow_show_ellipsis = true },
     }
-    local x = w - n_btn * bw
-    local row = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = pad },
-        LeftContainer:new{ dimen = Geom:new{ w = text_w + pad, h = h }, text } }
+    local x = w - m - pad - n_btn * bw
+    local row = HorizontalGroup:new{ align = "center",
+        LeftContainer:new{ dimen = Geom:new{ w = text_w + pad, h = h - 2 * m }, text } }
     if msg.can_reply then
-        table.insert(row, self:button("Reply", bw, h, x, y, "message/reply", false))
+        table.insert(row, self:button("Reply", bw, h - 2 * m, x, y + m, "message/reply", false))
         x = x + bw
     end
-    table.insert(row, self:button("×", bw, h, x, y, "message/dismiss", true))
-    return row, h
+    table.insert(row, self:button("×", bw, h - 2 * m, x, y + m, "message/dismiss", true))
+    return CenterContainer:new{ dimen = Geom:new{ w = w, h = h },
+        Card:new{ width = w - 2 * m, height = h - m, radius = math.floor(short * 0.05), border = self.line,
+            child = row } }, h
+end
+
+local function direction(dir)
+    return "dir_" .. (dir % 360)
+end
+
+-- The route ahead as a thick line, seen from above, riding direction up. The rider
+-- sits near the bottom; one scale for both directions so the bends are true.
+--- Remembers where it was painted, so a tap there can be told apart.
+local TapSpot = Widget:extend{ region = nil, child = nil }
+
+function TapSpot:getSize()
+    return self.child:getSize()
+end
+
+function TapSpot:paintTo(bb, x, y)
+    local size = self.child:getSize()
+    self.region.x, self.region.y, self.region.w, self.region.h = x, y, size.w, size.h
+    self.child:paintTo(bb, x, y)
+end
+
+function TapSpot:free()
+    if self.child.free then self.child:free() end
+end
+
+local RouteLine = Widget:extend{ width = 0, height = 0, path = nil, thick = 10, places = false, screen = nil }
+
+function RouteLine:getSize()
+    return Geom:new{ w = self.width, h = self.height }
+end
+
+function RouteLine:paintTo(bb, x, y)
+    local w, h, t = self.width, self.height, self.thick
+    local margin = t * 3
+    local far, side = 150, 40
+    for _, p in ipairs(self.path.points) do
+        far, side = math.max(far, p[2]), math.max(side, math.abs(p[1]))
+    end
+    local scale = math.min((h - 2 * margin) / far, (w / 2 - margin) / side)
+    local ox, oy = x + w / 2, y + h - margin
+    local function to(px, py) return math.floor(ox + px * scale), math.floor(oy - py * scale) end
+    local function dot(cx, cy, r, colour)
+        for dy = -r, r do
+            local half = math.floor(math.sqrt(r * r - dy * dy))
+            local row = cy + dy
+            if row >= y and row < y + h then
+                local from, till = math.max(x, cx - half), math.min(x + w, cx + half + 1)
+                if till > from then bb:paintRect(from, row, till - from, 1, colour) end
+            end
+        end
+    end
+    local r = math.max(2, math.floor(t / 2))
+    local points = self.path.points
+    for i = 1, #points - 1 do
+        local ax, ay = to(points[i][1], points[i][2])
+        local bx, by = to(points[i + 1][1], points[i + 1][2])
+        local steps = math.max(1, math.floor(math.max(math.abs(bx - ax), math.abs(by - ay)) / math.max(1, r / 2)))
+        for s = 0, steps do
+            dot(math.floor(ax + (bx - ax) * s / steps), math.floor(ay + (by - ay) * s / steps), r, BLACK)
+        end
+    end
+    if self.path.turn then
+        local tx, ty = to(self.path.turn[1], self.path.turn[2])
+        dot(tx, ty, t, BLACK)
+        dot(tx, ty, math.floor(t * 0.55), WHITE)
+    end
+    -- The rider: an arrowhead with a white edge, so it shows on the line.
+    local size = math.floor(t * 2.2)
+    local cx, cy = to(0, 0)
+    for pass = 1, 2 do
+        local grow = pass == 1 and math.floor(t / 3) or 0
+        local colour = pass == 1 and WHITE or BLACK
+        for row = -grow, size + grow do
+            local half = math.floor(math.max(0, row) * 0.7) + grow
+            local notch = row > size * 0.7 and math.floor((row - size * 0.7) * 1.6) - grow or 0
+            local ry = cy - math.floor(size / 2) + row
+            if ry >= y and ry < y + h then
+                if notch > 0 and half > notch then
+                    bb:paintRect(cx - half, ry, half - notch, 1, colour)
+                    bb:paintRect(cx + notch, ry, half - notch, 1, colour)
+                else
+                    bb:paintRect(cx - half, ry, 2 * half + 1, 1, colour)
+                end
+            end
+        end
+    end
+    if not self.places then return end
+    -- Each place goes beside its spot, where it covers neither the line nor another place.
+    local icon = math.floor(t * 2.4)
+    local gap = math.floor(t * 0.6)
+    local taken = {}
+    do
+        local cx0, cy0 = to(0, 0)
+        taken[1] = { cx0 - icon, cy0 - icon, cx0 + icon, cy0 + icon } -- the rider
+    end
+    local function free(l, top_, r_, bottom)
+        for _, box in ipairs(taken) do
+            if l < box[3] and r_ > box[1] and top_ < box[4] and bottom > box[2] then return false end
+        end
+        for i = 1, #points - 1 do
+            local ax, ay = to(points[i][1], points[i][2])
+            local bx, by = to(points[i + 1][1], points[i + 1][2])
+            for s = 0, 8 do
+                local sx, sy = ax + (bx - ax) * s / 8, ay + (by - ay) * s / 8
+                if sx > l - t and sx < r_ + t and sy > top_ - t and sy < bottom + t then return false end
+            end
+        end
+        return true
+    end
+    for _, place in ipairs(self.path.places) do
+        local sx, sy = to(place.x, place.y)
+        local label = TextWidget:new{ text = place.dist, face = face(BOLD, 0.036) }
+        local lw, lh = label:getSize().w, label:getSize().h
+        local bw, bh = icon + lw + 4 * gap, math.max(icon, lh) + 2 * gap
+        local side = place.x < 0 and -1 or 1
+        local px, py
+        for _, try in ipairs({ { side, 0 }, { -side, 0 }, { side * 2, 0 }, { -side * 2, 0 }, { side, -1 },
+                { side, 1 }, { -side, -1 }, { -side, 1 }, { side * 3, 0 }, { -side * 3, 0 } }) do
+            -- Kept inside the picture: a place beyond the edge shows at the edge.
+            local cx = math.max(x + bw / 2, math.min(x + w - bw / 2, sx + try[1] * bw))
+            local cy = math.max(y + bh / 2, math.min(y + h - bh / 2, sy + try[2] * bh))
+            if free(cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2) then
+                px, py = math.floor(cx), math.floor(cy)
+                break
+            end
+        end
+        if px then
+            table.insert(taken, { px - bw / 2, py - bh / 2, px + bw / 2, py + bh / 2 })
+            local picture = self.screen:icon("poi_" .. place.kind, icon)
+            local left, top_y = px - math.floor(bw / 2), py - math.floor(bh / 2)
+            local border = math.max(2, math.floor(t / 5))
+            roundRect(bb, left, top_y, bw, bh, math.floor(bh / 2), BLACK)
+            roundRect(bb, left + border, top_y + border, bw - 2 * border, bh - 2 * border,
+                math.floor(bh / 2) - border, WHITE)
+            picture:paintTo(bb, left + math.floor(gap * 1.5), py - math.floor(icon / 2))
+            label:paintTo(bb, left + math.floor(gap * 2.5) + icon, py - math.floor(lh / 2))
+            picture:free()
+            if place.region then -- a little larger than the label, for gloves
+                local r = place.region
+                r.x, r.y, r.w, r.h = left - border * 3, top_y - border * 3, bw + border * 6, bh + border * 6
+            end
+        end
+        label:free()
+    end
+end
+
+--- The side margin of the cards.
+function RideScreen:margin()
+    return math.floor(math.min(self.dimen.w, self.dimen.h) * 0.022)
+end
+
+--- How far along: a little bike rides to the flag; solid behind it, dotted ahead.
+-- With the route's heights, the hills are the bar: filled is climbed, the outline is to come.
+local Rider = Widget:extend{ width = 0, height = 0, progress = 0, line = 3, bike = nil, flag = nil, heights = nil }
+
+function Rider:getSize()
+    return Geom:new{ w = self.width, h = self.height }
+end
+
+function Rider:paintHills(bb, x, y)
+    local line, hs, n = self.line, self.heights, #self.heights
+    local lo, hi = hs[1], hs[1]
+    for i = 2, n do lo, hi = math.min(lo, hs[i]), math.max(hi, hs[i]) end
+    local span = math.max(20, hi - lo) -- flat routes stay flat
+    local bike_w, bike_h, flag = 0, 0, self.flag:getSize()
+    if self.bike then bike_w, bike_h = self.bike:getSize().w, self.bike:getSize().h end
+    local bottom = y + self.height
+    local room = self.height - math.max(bike_h, flag.h) - line
+    local length = self.width - flag.w
+    local function surface(px)
+        local pos = math.max(0, math.min(1, px / math.max(1, length - 1))) * (n - 1)
+        local i = math.min(n - 1, math.floor(pos) + 1)
+        local value = hs[i] + (hs[i + 1] - hs[i]) * (pos - (i - 1))
+        return bottom - math.floor((value - lo) / span * (room - 2 * line)) - 2 * line
+    end
+    local cut = math.floor(length * self.progress)
+    local before = surface(0)
+    for px = 0, length - 1 do
+        local top = surface(px)
+        if px < cut then
+            bb:paintRect(x + px, top, 1, bottom - top, BLACK)
+        else
+            -- Join steep steps, so the outline has no holes.
+            bb:paintRect(x + px, math.min(top, before), 1, math.abs(top - before) + line, BLACK)
+        end
+        before = top
+    end
+    if self.bike then
+        local left = math.max(0, math.min(length - bike_w, cut - math.floor(bike_w / 2)))
+        local wheel = math.floor(bike_w / 5)
+        local ground = math.min(surface(left + wheel), surface(left + bike_w - wheel))
+        self.bike:paintTo(bb, x + left, ground - bike_h)
+    end
+    self.flag:paintTo(bb, x + self.width - flag.w, surface(length - 1) - flag.h)
+end
+
+function Rider:paintTo(bb, x, y)
+    if self.heights then return self:paintHills(bb, x, y) end
+    local line, h = self.line, self.height
+    local bike, flag = self.bike:getSize(), self.flag:getSize()
+    local ground = y + h - line
+    local length = self.width - flag.w - bike.w - line * 2
+    local at = x + math.floor(length * self.progress)
+    bb:paintRect(x, ground - line, at - x + math.floor(bike.w / 2), line, BLACK)
+    local dot = math.max(2, math.floor(line * 0.8))
+    for dx = at + bike.w + line, x + self.width - flag.w, dot * 4 do
+        bb:paintRect(dx, ground - dot, dot, dot, BLACK)
+    end
+    self.bike:paintTo(bb, at, ground - line - bike.h)
+    self.flag:paintTo(bb, x + self.width - flag.w, ground - flag.h)
+end
+
+function Rider:free()
+    if self.bike then self.bike:free() end
+    self.flag:free()
+end
+
+--- "race", "folding", "cargo", "hand" or "none", chosen in the plugin's menu.
+function RideScreen:riderName()
+    local name = G_reader_settings and G_reader_settings:readSetting("ridedisplay_rider")
+    return (name == "folding" or name == "cargo" or name == "hand" or name == "none") and name or "race"
+end
+
+--- A black button inside the numbers card: a play triangle over a word.
+function RideScreen:cellButton(cell, w, h)
+    local short = math.min(self.dimen.w, self.dimen.h)
+    local region = { x = 0, y = 0, w = 0, h = 0, action = cell.action }
+    table.insert(self.regions, region)
+    local size = math.floor(h * 0.42)
+    return TapSpot:new{ region = region, child = Card:new{ width = w, height = h, invert = true,
+        radius = math.floor(short * 0.035), border = 0,
+        child = VerticalGroup:new{ align = "center",
+            ImageWidget:new{ file = self.icons_dir .. "/media_play.svg", width = size, height = size,
+                alpha = true, original_in_nightmode = false },
+            TextWidget:new{ text = cell[1], face = face(BOLD, 0.028), max_width = w },
+        } } }
+end
+
+--- Room the rider takes at the bottom of the numbers card.
+function RideScreen:riderHeight(progress, profile)
+    local short = math.min(self.dimen.w, self.dimen.h)
+    if profile then return math.floor(short * 0.12) end -- hills show with or without a rider
+    return progress and self:riderName() ~= "none" and math.floor(short * 0.06) or 0
+end
+
+--- Arrival, distance to go, speed…: large values over small labels, in one card `h` high.
+function RideScreen:statsCard(cells, h, progress, profile)
+    local short = math.min(self.dimen.w, self.dimen.h)
+    local m = self:margin()
+    local width = self.dimen.w - 2 * m
+    local cell_w = math.floor((width - 2 * m) / #cells)
+    local rider_h = self:riderHeight(progress, profile)
+    local row = HorizontalGroup:new{ align = "center" }
+    for _, cell in ipairs(cells) do
+        table.insert(row, CenterContainer:new{ dimen = Geom:new{ w = cell_w, h = h - m - rider_h },
+            cell.action and self:cellButton(cell, cell_w - m, h - m * 2 - rider_h) or VerticalGroup:new{ align = "center",
+                TextWidget:new{ text = cell[2] ~= "" and cell[2] or "–", face = face(BOLD, 0.052),
+                    max_width = cell_w - m },
+                TextWidget:new{ text = cell[1], face = face(BOLD, 0.028), max_width = cell_w - m },
+            } })
+    end
+    local inside = row
+    if rider_h > 0 then
+        local size = math.floor(short * 0.051)
+        local function picture(name, w, ph)
+            return ImageWidget:new{ file = self.icons_dir .. "/" .. name .. ".svg", width = w, height = ph,
+                alpha = true, original_in_nightmode = false }
+        end
+        inside = VerticalGroup:new{ align = "center", row,
+            Rider:new{ width = width - 4 * m, height = rider_h, line = self.line,
+                progress = profile and profile.done or progress, heights = profile and profile.heights,
+                bike = self:riderName() ~= "none"
+                    and picture("bike_" .. self:riderName(), math.floor(size * 48 / 34), size) or nil,
+                flag = picture("flag", math.floor(size * 24 / 34), size) } }
+    end
+    return CenterContainer:new{ dimen = Geom:new{ w = self.dimen.w, h = h },
+        Card:new{ width = width, height = h - math.floor(m / 2), radius = math.floor(short * 0.05),
+            border = self.line, child = inside } }
+end
+
+--- The map filling the body, the next turn in a black card on top; a tap goes back. `y` is the top.
+function RideScreen:placeTaps(path)
+    for _, place in ipairs(path.places or {}) do
+        if place.id then place.region = self:placeRegion(place.id) end
+    end
+    return path
+end
+
+function RideScreen:buildMap(model, h, y)
+    local w, line = self.dimen.w, self.line
+    local short = math.min(w, self.dimen.h)
+    local pad = math.floor(short * 0.04)
+    local m = self:margin()
+    local top_h, strip_h = math.floor(short * 0.25), math.floor(short * 0.15) + self:riderHeight(model.progress)
+    local note = model.notes and model.notes[1]
+    local note_h = note and math.floor(short * 0.065) or 0
+    local bar_h = 0
+    local map_h = h - top_h - strip_h - note_h - bar_h
+    local text_w = math.floor(w * 0.62)
+    local street = model.banner or (model.instruction:gsub("\n", " "))
+    local label = TextWidget:new{ text = street, face = face(BOLD, 0.04) }
+    local long = label:getSize().w > text_w
+    if long then
+        label:free()
+        label = TextBoxWidget:new{ text = street, face = face(BOLD, 0.034), width = text_w,
+            height = math.floor(short * 0.1), height_adjust = true, height_overflow_show_ellipsis = true }
+    end
+    local turn = HorizontalGroup:new{ align = "center",
+        self:arrow(model, math.floor(top_h * 0.66)),
+        HorizontalSpan:new{ width = pad },
+        VerticalGroup:new{ align = "left",
+            self:distance(model.dist_value, model.dist_unit, long and 0.09 or 0.112, 0.048),
+            label,
+        },
+    }
+    table.insert(self.regions, { x = 0, y = y, w = w, h = top_h + map_h, action = "map" })
+    return VerticalGroup:new{ align = "left",
+        CenterContainer:new{ dimen = Geom:new{ w = w, h = top_h },
+            Card:new{ width = w - 2 * m, height = top_h - m, radius = math.floor(short * 0.06),
+                invert = true, child = turn } },
+        RouteLine:new{ width = w, height = map_h, path = self:placeTaps(model.path), thick = math.floor(short * 0.026),
+            places = true, screen = self },
+        note and CenterContainer:new{ dimen = Geom:new{ w = w, h = note_h },
+            TextWidget:new{ text = note, face = face(BOLD, 0.038), max_width = w - 2 * pad } }
+            or VerticalSpan:new{ width = 0 },
+        self:statsCard(model.cells, strip_h, model.progress),
+    }
+end
+
+-- A filled height profile. The part before `done` is only outlined.
+local Profile = Widget:extend{ width = 0, height = 0, heights = nil, done = 0, line = 2 }
+
+function Profile:getSize()
+    return Geom:new{ w = self.width, h = self.height }
+end
+
+function Profile:paintTo(bb, x, y)
+    local h, n = self.heights, #self.heights
+    local lo, hi = h[1], h[1]
+    for i = 2, n do lo, hi = math.min(lo, h[i]), math.max(hi, h[i]) end
+    local span = math.max(20, hi - lo) -- flat routes stay flat
+    local line, cut = self.line, math.floor(self.width * self.done)
+    for px = 0, self.width - 1 do
+        local pos = px / math.max(1, self.width - 1) * (n - 1)
+        local i = math.min(n - 1, math.floor(pos) + 1)
+        local value = h[i] + (h[i + 1] - h[i]) * (pos - (i - 1))
+        local bar = math.floor((value - lo) / span * (self.height - 3 * line)) + 2 * line
+        if px < cut then
+            bb:paintRect(x + px, y + self.height - bar, 1, line, BLACK)
+            bb:paintRect(x + px, y + self.height - line * 2, 1, line * 2, BLACK)
+        else
+            bb:paintRect(x + px, y + self.height - bar, 1, bar, BLACK)
+        end
+    end
+end
+
+--- The steep stretch coming up: its shape, length and gradient. Returns widget, height.
+function RideScreen:climbCard(climb, w)
+    local short = math.min(w, self.dimen.h)
+    local pad = math.floor(short * 0.03)
+    local m = self:margin()
+    local h = math.floor(short * 0.22)
+    local width = w - 2 * m
+    local text_w = math.floor(width * 0.33)
+    local row = HorizontalGroup:new{
+        align = "center",
+        Profile:new{ width = width - text_w - 4 * pad, height = h - 3 * pad, heights = climb.heights, line = self.line },
+        HorizontalSpan:new{ width = pad },
+        LeftContainer:new{
+            dimen = Geom:new{ w = text_w + pad, h = h - 2 * m },
+            VerticalGroup:new{
+                align = "left",
+                TextWidget:new{ text = "Climb ahead", face = face(REGULAR, 0.033), max_width = text_w },
+                TextWidget:new{ text = climb.length, face = face(BOLD, 0.055), max_width = text_w },
+                TextWidget:new{ text = "+" .. climb.up .. " m · " .. climb.grade .. " %", face = face(BOLD, 0.038),
+                    max_width = text_w },
+            },
+        },
+    }
+    return CenterContainer:new{ dimen = Geom:new{ w = w, h = h },
+        Card:new{ width = width, height = h - math.floor(m / 2), radius = math.floor(short * 0.05),
+            border = self.line, child = row } }, h
+end
+
+--- One place: its symbol, which way, and how far.
+--- A tap area for a place, ahead of the larger areas around it. Filled in when painted.
+function RideScreen:placeRegion(id)
+    local region = { x = 0, y = 0, w = 0, h = 0, action = "placeask/" .. id }
+    table.insert(self.regions, 1, region)
+    return region
+end
+
+function RideScreen:mark(mark, w, h)
+    local card = self:markCard(mark, w, h)
+    if not mark.id then return card end
+    return TapSpot:new{ region = self:placeRegion(mark.id), child = card }
+end
+
+function RideScreen:markCard(mark, w, h)
+    local line = self.line
+    local icon = math.floor(h * 0.42)
+    return Card:new{ width = w, height = h, radius = math.floor(h * 0.28), border = line,
+        child = VerticalGroup:new{
+            align = "center",
+            mark.dir and HorizontalGroup:new{ align = "center", self:icon("poi_" .. mark.kind, icon),
+                HorizontalSpan:new{ width = line * 3 }, self:icon(direction(mark.dir), math.floor(icon * 0.8)) }
+                or self:icon("poi_" .. mark.kind, icon),
+            TextWidget:new{ text = mark.dist, face = face(BOLD, 0.04), max_width = w - 4 * line },
+        } }
+end
+
+--- Size of a place box.
+function RideScreen:markSize()
+    local short = math.min(self.dimen.w, self.dimen.h)
+    return math.floor(short * 0.175), math.floor(short * 0.155)
+end
+
+--- The pin button's list, in place of the directions (the next turn stays on top).
+function RideScreen:buildPanel(panel, h, y)
+    local w, line = self.dimen.w, self.line
+    local short = math.min(w, self.dimen.h)
+    local pad = math.floor(short * 0.04)
+    local col = VerticalGroup:new{ align = "center" }
+    local used = 0
+    local function add(widget, height)
+        table.insert(col, widget)
+        used = used + height
+    end
+    local head_h = math.floor(short * 0.1)
+    add(self:blackCard(TextWidget:new{ text = panel.turn or "Nearby", face = face(BOLD, 0.045),
+        max_width = w - 4 * pad }, head_h), head_h)
+
+    local close_h = math.floor(short * 0.12)
+    local gap = math.floor(short * 0.015)
+    local columns = 2
+    local rows = math.max(1, math.ceil(#panel.rows / columns))
+    local tile_h = math.min(math.floor(short * 0.13), math.floor((h - used - close_h - gap) / rows) - gap)
+    local tile_w = math.floor((w - (columns + 1) * gap) / columns)
+    local icon = math.floor(tile_h * 0.6)
+    local text_w = tile_w - 2 * icon - 4 * gap - 2 * line
+    local function card(row)
+        local arrow = row.dir and self:icon(direction(row.dir), math.floor(icon * 0.85))
+            or HorizontalSpan:new{ width = math.floor(icon * 0.85) }
+        return Card:new{ width = tile_w, height = tile_h, radius = math.floor(tile_h * 0.3), border = line,
+            child = HorizontalGroup:new{ align = "center",
+                self:icon("poi_" .. row.kind, icon),
+                HorizontalSpan:new{ width = gap },
+                LeftContainer:new{ dimen = Geom:new{ w = text_w, h = tile_h - 2 * line },
+                    VerticalGroup:new{ align = "left",
+                        TextWidget:new{ text = row.dist, face = face(BOLD, 0.045), max_width = text_w },
+                        TextWidget:new{ text = row.name, face = face(REGULAR, 0.03), max_width = text_w },
+                    } },
+                HorizontalSpan:new{ width = gap },
+                arrow,
+            } }
+    end
+    local function tile(row)
+        if not row.id then return card(row) end
+        return TapSpot:new{ region = self:placeRegion(row.id), child = card(row) }
+    end
+    if #panel.rows > 0 then add(VerticalSpan:new{ width = gap }, gap) end
+    for r = 1, math.ceil(#panel.rows / columns) do
+        local group = HorizontalGroup:new{ align = "top" }
+        for c = 1, columns do
+            local row = panel.rows[(r - 1) * columns + c]
+            if c > 1 then table.insert(group, HorizontalSpan:new{ width = gap }) end
+            table.insert(group, row and tile(row) or HorizontalSpan:new{ width = tile_w })
+        end
+        add(group, tile_h)
+        add(VerticalSpan:new{ width = gap }, gap)
+    end
+    if panel.empty then
+        local box = TextBoxWidget:new{ text = panel.empty, face = face(REGULAR, 0.045),
+            width = w - 4 * pad, alignment = "center" }
+        local box_h = box:getSize().h + 2 * pad
+        add(CenterContainer:new{ dimen = Geom:new{ w = w, h = box_h }, box }, box_h)
+    end
+    local rest = math.max(0, h - used - close_h)
+    add(VerticalSpan:new{ width = rest }, rest)
+    add(CenterContainer:new{ dimen = Geom:new{ w = w, h = close_h },
+        self:button("Back to the ride", w - 2 * pad, close_h, pad, y + h - close_h, "places", true) }, close_h)
+    return col
+end
+
+--- The picked apps as big tiles; a tap opens one on the phone.
+function RideScreen:buildApps(apps, h, y)
+    local w, line = self.dimen.w, self.line
+    local short = math.min(w, self.dimen.h)
+    local pad = math.floor(short * 0.04)
+    local gap = math.floor(short * 0.02)
+    local close_h = math.floor(short * 0.12)
+    local columns = w > self.dimen.h and 3 or 2
+    local rows = math.max(1, math.ceil(#apps / columns))
+    local tile_h = math.min(math.floor(short * 0.3), math.floor((h - close_h) / rows) - gap)
+    local tile_w = math.floor((w - (columns + 1) * gap) / columns)
+    local icon = math.floor(tile_h * 0.4)
+    local col = VerticalGroup:new{ align = "center", VerticalSpan:new{ width = gap } }
+    local used = gap
+    for r = 1, rows do
+        local group = HorizontalGroup:new{ align = "top" }
+        for c = 1, columns do
+            local app = apps[(r - 1) * columns + c]
+            if c > 1 then table.insert(group, HorizontalSpan:new{ width = gap }) end
+            if app then
+                table.insert(self.regions, { x = gap + (c - 1) * (tile_w + gap), y = y + used,
+                    w = tile_w, h = tile_h, action = "app/" .. app.id })
+                table.insert(group, Card:new{ width = tile_w, height = tile_h,
+                    radius = math.floor(tile_h * 0.2), border = line,
+                    child = VerticalGroup:new{ align = "center",
+                        self:icon(app.kind == "nav" and "dir_0" or "media_play", icon),
+                        TextWidget:new{ text = app.name, face = face(BOLD, 0.042), max_width = tile_w - pad },
+                    } })
+            else
+                table.insert(group, HorizontalSpan:new{ width = tile_w })
+            end
+        end
+        table.insert(col, group)
+        table.insert(col, VerticalSpan:new{ width = gap })
+        used = used + tile_h + gap
+    end
+    local rest = math.max(0, h - used - close_h)
+    table.insert(col, VerticalSpan:new{ width = rest })
+    table.insert(col, CenterContainer:new{ dimen = Geom:new{ w = w, h = close_h },
+        self:button("Back to the ride", w - 2 * pad, close_h, pad, y + h - close_h, "apps", true) })
+    return col
+end
+
+--- Heights of the dock card's heading and rows.
+function RideScreen:dockSizes()
+    local short = math.min(self.dimen.w, self.dimen.h)
+    return math.floor(short * 0.065), math.floor(short * 0.12)
+end
+
+--- Bike docks at the destination; a tap on a station asks to ride there. `y` is the card's top.
+function RideScreen:dockCard(docks, y, count)
+    local w, line = self.dimen.w, self.line
+    local short = math.min(w, self.dimen.h)
+    local pad = math.floor(short * 0.025)
+    local m = self:margin()
+    local head_h, row_h = self:dockSizes()
+    local num_w, go_w = math.floor(short * 0.11), math.floor(short * 0.14)
+    local text_w = w - 2 * m - num_w - go_w - 4 * pad
+    local col = VerticalGroup:new{ align = "left",
+        VerticalSpan:new{ width = 2 * line },
+        CenterContainer:new{ dimen = Geom:new{ w = w, h = head_h },
+            TextWidget:new{ text = "Bike docks at your destination · " .. docks.updated, face = face(BOLD, 0.036),
+                max_width = w - 2 * pad } },
+    }
+    local row_y = y + 2 * line + head_h
+    for i = 1, math.min(count, #docks.rows) do
+        local d = docks.rows[i]
+        local row = HorizontalGroup:new{ align = "center",
+            CenterContainer:new{ dimen = Geom:new{ w = num_w, h = row_h - 3 * line },
+                TextWidget:new{ text = tostring(d.free), face = face(BOLD, 0.065) } },
+            HorizontalSpan:new{ width = pad },
+            LeftContainer:new{ dimen = Geom:new{ w = text_w, h = row_h - 3 * line },
+                VerticalGroup:new{ align = "left",
+                    TextWidget:new{ text = d.name, face = face(BOLD, 0.038), max_width = text_w },
+                    TextWidget:new{ text = "docks free · " .. d.bikes .. " bikes · " .. d.goal .. " from goal",
+                        face = face(REGULAR, 0.028), max_width = text_w },
+                } },
+            HorizontalSpan:new{ width = pad },
+            Card:new{ width = go_w, height = math.floor(row_h * 0.66), radius = math.floor(row_h * 0.33),
+                invert = true, child = TextWidget:new{ text = "Go", face = face(BOLD, 0.042) } },
+        }
+        table.insert(col, CenterContainer:new{ dimen = Geom:new{ w = w, h = row_h + line },
+            Card:new{ width = w - 2 * m, height = row_h - line, radius = math.floor(row_h * 0.35), border = line,
+                child = row } })
+        table.insert(self.regions, { x = 0, y = row_y, w = w, h = row_h + line, action = "dockask/" .. d.id })
+        row_y = row_y + row_h + line
+    end
+    return col
+end
+
+--- "Ride to this dock?", in place of the directions.
+function RideScreen:buildConfirm(dock, h, y)
+    local w = self.dimen.w
+    local short = math.min(w, self.dimen.h)
+    local pad = math.floor(short * 0.06)
+    local btn_h = math.floor(short * 0.14)
+    local text = VerticalGroup:new{ align = "center",
+        TextWidget:new{ text = dock.title or "Ride to this dock?", face = face(BOLD, 0.065) },
+        TextWidget:new{ text = dock.name, face = face(BOLD, 0.05), max_width = w - 3 * pad },
+        TextBoxWidget:new{ text = dock.text or (dock.free .. " docks free · " .. dock.goal .. " from your destination\n"
+            .. "This replaces your route in CoMaps."), face = face(REGULAR, 0.038), width = w - 3 * pad,
+            alignment = "center" },
+    }
+    local text_h = h - 2 * btn_h - pad
+    local by = y + text_h
+    return VerticalGroup:new{ align = "center",
+        self:blackCard(text, text_h),
+        self:button("Yes, navigate there", w - 2 * pad, btn_h, pad, by, dock.action or ("dock/" .. dock.id), false),
+        self:button("Keep my route", w - 2 * pad, btn_h, pad, by + btn_h, "dockno", true),
+        VerticalSpan:new{ width = pad },
+    }
+end
+
+--- "Up next", pulled up from below; the next turn stays in view above it.
+function RideScreen:buildDrawer(model, h, y)
+    local w, line = self.dimen.w, self.line
+    local short = math.min(w, self.dimen.h)
+    local pad = math.floor(short * 0.03)
+    local head_h = math.floor(short * 0.09)
+    local top_h = math.floor(h * 0.35)
+    local count = math.min(#model.drawer, math.max(1, math.floor((h - top_h - head_h) / math.floor(short * 0.11))))
+    local row_h = math.floor(short * 0.12)
+    row_h = math.min(row_h, math.floor((h - top_h - head_h - 2 * line) / count) - line)
+    top_h = h - head_h - 2 * line - count * (row_h + line)
+
+    local top
+    if model.mode == "nav" then
+        local text_w = math.floor(w * 0.52)
+        top = HorizontalGroup:new{ align = "center",
+            self:arrow(model, math.floor(math.min(top_h * 0.8, w * 0.28))),
+            HorizontalSpan:new{ width = pad * 2 },
+            VerticalGroup:new{ align = "left",
+                TextWidget:new{ text = model.dist_value .. " " .. model.dist_unit, face = face(BOLD, 0.12) },
+                TextBoxWidget:new{ text = model.instruction, face = face(BOLD, 0.045), width = text_w,
+                    height = math.floor(top_h * 0.4), height_adjust = true, height_overflow_show_ellipsis = true },
+            },
+        }
+    else
+        top = TextWidget:new{ text = model.title, face = face(BOLD, 0.07) }
+    end
+
+    local col = VerticalGroup:new{ align = "left",
+        self:blackCard(top, top_h),
+        VerticalSpan:new{ width = line * 2 },
+    }
+    table.insert(self.regions, { x = 0, y = y + top_h, w = w, h = head_h + 2 * line, action = "queue" })
+    table.insert(col, HorizontalGroup:new{ align = "center",
+        HorizontalSpan:new{ width = pad },
+        LeftContainer:new{ dimen = Geom:new{ w = math.floor(w / 2) - pad, h = head_h },
+            TextWidget:new{ text = "Up next", face = face(BOLD, 0.04) } },
+        CenterContainer:new{ dimen = Geom:new{ w = w - math.floor(w / 2), h = head_h },
+            TextWidget:new{ text = "▼ Close", face = face(BOLD, 0.04) } },
+    })
+    local row_y = y + top_h + 2 * line + head_h
+    for i = 1, count do
+        local item = model.drawer[i]
+        local text_w = w - 4 * pad - math.floor(short * 0.06)
+        local m = self:margin()
+        local num_w = math.floor(short * 0.06)
+        text_w = w - 2 * m - num_w - 3 * pad
+        table.insert(col, CenterContainer:new{ dimen = Geom:new{ w = w, h = row_h + line },
+            Card:new{ width = w - 2 * m, height = row_h - line, radius = math.floor(row_h * 0.35), border = line,
+                child = HorizontalGroup:new{ align = "center",
+                    LeftContainer:new{ dimen = Geom:new{ w = num_w, h = row_h - 3 * line },
+                        TextWidget:new{ text = tostring(i), face = face(BOLD, 0.04) } },
+                    HorizontalSpan:new{ width = pad },
+                    LeftContainer:new{ dimen = Geom:new{ w = text_w, h = row_h - 3 * line },
+                        VerticalGroup:new{ align = "left",
+                            TextWidget:new{ text = item.title, face = face(BOLD, 0.038), max_width = text_w },
+                            TextWidget:new{ text = item.artist, face = face(REGULAR, 0.028), max_width = text_w },
+                        } },
+                } } })
+        table.insert(self.regions, { x = 0, y = row_y, w = w, h = row_h + line, action = "media/queue/" .. item.id })
+        row_y = row_y + row_h + line
+    end
+    return col
 end
 
 --- Bottom row: track text on the left, media buttons on the right.
-function RideScreen:buildControls(media)
+function RideScreen:buildControls(media, drawer_open)
     local w, h, b = self.dimen.w, self.row_h, self.btn_w
     local icon = math.floor(b * 0.6)
+    local m = self:margin()
+    local card_w, card_h = w - 2 * m, h - m
     local buttons = HorizontalGroup:new{ align = "center" }
     local names = NavState.mediaButtons(media)
     for _, name in ipairs(names) do
-        table.insert(buttons, CenterContainer:new{ dimen = Geom:new{ w = b, h = h }, self:icon(name, icon) })
+        local picture = self:icon(name, icon)
+        if name == "play" or name == "pause" then
+            local size = math.floor(card_h * 0.78)
+            picture = Card:new{ width = size, height = size, radius = math.floor(size / 2), invert = true,
+                child = picture }
+        end
+        table.insert(buttons, CenterContainer:new{ dimen = Geom:new{ w = b, h = card_h - 2 * self.line }, picture })
     end
 
-    local pad = math.floor(b * 0.25)
-    local text_w = w - #names * b - 2 * pad
-    return HorizontalGroup:new{
+    local pad = math.floor(b * 0.3)
+    local text_w = card_w - #names * b - 2 * pad
+    -- A player with a list: tapping the title pulls it up.
+    local handle = media and media.queue and not drawer_open and "▲ " or ""
+    if media and media.queue then
+        table.insert(self.regions, { x = 0, y = self.dimen.h - h, w = w - m - #names * b, h = h, action = "queue" })
+    end
+    local inside = HorizontalGroup:new{
         align = "center",
         HorizontalSpan:new{ width = pad },
         LeftContainer:new{
-            dimen = Geom:new{ w = text_w, h = h },
-            TextBoxWidget:new{
-                text = media and media.text or "",
-                face = face(REGULAR, 0.038),
+            dimen = Geom:new{ w = text_w, h = card_h - 2 * self.line },
+            -- With a length known, the time left gets a line of its own, so it's never cut off.
+            media and media.left and VerticalGroup:new{ align = "left",
+                TextWidget:new{ text = handle .. media.text, face = face(BOLD, 0.034), max_width = text_w },
+                TextWidget:new{ text = media.left, face = face(REGULAR, 0.03), max_width = text_w },
+            } or TextBoxWidget:new{
+                text = handle .. (media and media.text or ""),
+                face = face(BOLD, 0.034),
                 width = text_w,
-                height = h, height_adjust = true, height_overflow_show_ellipsis = true,
+                height = card_h - 4 * self.line, height_adjust = true, height_overflow_show_ellipsis = true,
             },
         },
         HorizontalSpan:new{ width = pad },
         buttons,
     }
+    return CenterContainer:new{ dimen = Geom:new{ w = w, h = h },
+        Card:new{ width = card_w, height = card_h, radius = math.floor(card_h / 2), border = self.line,
+            child = inside } }
 end
+
 
 function RideScreen:buildStatus(model, h, y)
     local w = self.dimen.w
@@ -367,6 +1194,10 @@ function RideScreen:buildStatus(model, h, y)
         TextBoxWidget:new{ text = model.detail or "", face = face(REGULAR, 0.045),
             width = math.floor(w * 0.8), alignment = "center" },
     }
+    if model.summary then
+        col = Card:new{ width = w - 2 * self:margin(), height = math.floor(short * 0.3),
+            radius = math.floor(short * 0.06), invert = true, child = col }
+    end
     if not model.places then
         return CenterContainer:new{ dimen = Geom:new{ w = w, h = h }, col }
     end
@@ -415,48 +1246,100 @@ function RideScreen:buildStatus(model, h, y)
     }
 end
 
-function RideScreen:buildNav(model, h, compact)
+function RideScreen:buildNav(model, h, compact, y)
     local w = self.dimen.w
     local landscape = w > h * 1.2
     local short = math.min(w, self.dimen.h)
     local pad = math.floor(short * 0.04)
     local line = self.line
 
-    -- Info strip: three label/value cells.
-    local strip_h = math.floor(short * 0.12)
-    local cell_w = math.floor((w - 2 * line) / 3)
-    local strip = HorizontalGroup:new{ align = "top" }
-    for i, cell in ipairs(model.cells) do
-        table.insert(strip, CenterContainer:new{
-            dimen = Geom:new{ w = cell_w, h = strip_h },
-            VerticalGroup:new{
-                align = "center",
-                TextWidget:new{ text = cell[1], face = face(REGULAR, 0.032) },
-                TextWidget:new{ text = cell[2] ~= "" and cell[2] or "–", face = face(BOLD, 0.05),
-                    max_width = cell_w - pad },
-            },
-        })
-        if i < #model.cells then
-            table.insert(strip, LineWidget:new{ dimen = Geom:new{ w = line, h = strip_h } })
+    -- The numbers, in the same card as in the map view.
+    local strip_h = math.floor(short * 0.15) + self:riderHeight(model.progress, model.profile)
+    local strip = self:statsCard(model.cells, strip_h, model.progress, model.profile)
+
+    -- Short lines about what's ahead: places, daylight, wind. Left out while a call takes the room.
+    local notes, notes_h = nil, 0
+    if model.notes and not compact then
+        local note_h = math.floor(short * 0.065)
+        notes = VerticalGroup:new{ align = "center" }
+        for _, text in ipairs(model.notes) do
+            table.insert(notes, CenterContainer:new{
+                dimen = Geom:new{ w = w, h = note_h },
+                TextWidget:new{ text = text, face = face(BOLD, 0.038), max_width = w - 2 * pad },
+            })
+            notes_h = notes_h + note_h
+        end
+        table.insert(notes, 1, hline(w, line))
+        notes_h = notes_h + line
+    end
+
+    -- Landscape has no room around the arrow: the places go in a row below it. The same
+    -- goes for upright when the route preview takes the lower half.
+    local bw, bh = self:markSize()
+    local marks = not compact and model.marks or nil
+    local preview = not compact and not landscape and model.path or nil
+    local row_places = marks
+    local row_h = row_places and bh + pad or 0
+    if row_places then marks = nil end
+
+    -- The route's profile takes the progress bar's place; a climb gets a card of its own.
+    local profile, climb = model.profile, nil
+    local bar_h = 0
+    if profile and not compact then
+        if profile.climb then
+            local card, card_h = self:climbCard(profile.climb, w)
+            climb = VerticalGroup:new{ align = "left", hline(w, line), card }
+            notes = notes and VerticalGroup:new{ align = "center", climb, notes } or climb
+            notes_h = notes_h + card_h + line
         end
     end
 
+    -- Close to the goal the stations go where the notes were, and the arrow moves aside.
+    if model.docks and not compact then
+        compact = true
+        preview, row_places, row_h = nil, nil, 0 -- the stations get the room
+        profile, bar_h = nil, 0
+        local rows = landscape and 2 or 3
+        local head_h, row_h = self:dockSizes()
+        local card_h = 2 * line + head_h + math.min(rows, #model.docks.rows) * (row_h + line)
+        notes = self:dockCard(model.docks, y + h - strip_h - bar_h - card_h, rows)
+        notes_h = card_h
+    end
+
     -- Main area: arrow, distance, instruction. Side by side in landscape or when a call takes space.
-    local main_h = h - strip_h - 2 * line
-    local side = landscape or compact
-    local text_w = side and math.floor(w * 0.58) or (w - 2 * pad)
-    local arrow = math.floor(side and math.min(w * 0.32, main_h * 0.8) or math.min(w * 0.5, main_h * 0.42))
-    local big = compact and 0.15 or 0.22
-    local dist = HorizontalGroup:new{
-        align = "bottom",
-        TextWidget:new{ text = model.dist_value, face = face(BOLD, big) },
-        TextWidget:new{ text = " " .. model.dist_unit, face = face(BOLD, big * 0.4) },
-    }
+    local main_h = h - strip_h - notes_h - bar_h - row_h
+    -- The preview gets what the directions can spare; too little and it stays away.
+    local map_h = 0
+    if preview then
+        local need = math.floor(short * (row_places and 0.47 or 0.62))
+        map_h = math.min(math.floor(short * 0.4), main_h - need - line)
+        if map_h < math.floor(short * 0.2) then map_h = 0 else main_h = main_h - map_h - line end
+    end
+    local side = landscape or compact or (row_places and map_h > 0) or main_h < short * 0.78
+    local text_w = side and math.floor(w * 0.54) or (w - 2 * pad - 2 * self:margin())
+    -- Keep a band at the top for places, so they never cover the arrow.
+    local band = marks and bh or 0
+    local arrow = math.floor(side and math.min(w * 0.28, main_h * 0.72)
+        or math.min(w * 0.45, main_h - short * 0.5))
+    local big, small = compact and 0.15 or 0.22, compact and 0.05 or 0.06
+    if side then
+        -- Distance and two lines of street name have to fit the height that's left.
+        local room = main_h / short - (model.banner and 0.08 or 0)
+        small = math.min(small, math.max(0.04, room * 0.15))
+        big = math.min(big, math.max(0.09, (room - 2 * small * 1.4 - 0.02) / 1.4))
+    end
+    local dist = self:distance(model.dist_value, model.dist_unit, big, big * 0.4)
     local instruction = TextBoxWidget:new{
-        text = model.instruction, face = face(BOLD, compact and 0.05 or 0.06), bold = true,
+        text = model.instruction, face = face(BOLD, small), bold = true,
         width = text_w, alignment = side and "left" or "center",
-        height = side and math.floor(main_h * 0.45) or nil, height_overflow_show_ellipsis = side or nil,
     }
+    -- Side by side: only limit the street name when it really is too tall, so it stays centred.
+    local room = math.max(math.floor(short * small * 1.5), main_h - dist:getSize().h - 2 * self:margin())
+    if side and instruction:getSize().h > room then
+        instruction:free()
+        instruction = TextBoxWidget:new{ text = model.instruction, face = face(BOLD, small), bold = true,
+            width = text_w, height = room, height_adjust = true, height_overflow_show_ellipsis = true }
+    end
     local banner
     if model.banner then
         banner = FrameContainer:new{
@@ -484,10 +1367,47 @@ function RideScreen:buildNav(model, h, compact)
         table.insert(main, instruction)
     end
 
+    local area = self:blackCard(main, main_h)
+    if marks then
+        local edge, low = math.floor(pad / 2), bh + math.floor(pad / 2)
+        local at = {
+            upleft = { edge, 0 }, up = { math.floor((w - bw) / 2), 0 }, upright = { w - bw - edge, 0 },
+            left = { edge, low }, right = { w - bw - edge, low },
+        }
+        area = OverlapGroup:new{
+            allow_mirroring = false, -- left and right are real directions here
+            dimen = Geom:new{ w = w, h = main_h },
+            VerticalGroup:new{ align = "center", VerticalSpan:new{ width = band },
+                self:blackCard(main, main_h - band) },
+        }
+        for _, m in ipairs(marks) do
+            local box = self:mark(m, bw, bh)
+            box.overlap_offset = at[m.slot]
+            table.insert(area, box)
+        end
+    end
+
+    local below = VerticalGroup:new{ align = "center" }
+    if row_places then
+        local row = HorizontalGroup:new{ align = "center" }
+        for i, m in ipairs(row_places) do
+            if i > 1 then table.insert(row, HorizontalSpan:new{ width = pad * 2 }) end
+            table.insert(row, self:mark(m, bw, bh))
+        end
+        table.insert(below, CenterContainer:new{ dimen = Geom:new{ w = w, h = row_h }, row })
+    end
+    if map_h > 0 then
+        table.insert(self.regions, { x = 0, y = y + main_h + row_h, w = w, h = map_h + line, action = "map" })
+        table.insert(below, hline(w, line))
+        table.insert(below, RouteLine:new{ width = w, height = map_h, path = self:placeTaps(model.path),
+            thick = math.floor(short * 0.018), screen = self })
+    end
+
     return VerticalGroup:new{
         align = "center",
-        CenterContainer:new{ dimen = Geom:new{ w = w, h = main_h }, main },
-        hline(w, line * 2),
+        area,
+        below,
+        notes or VerticalSpan:new{ width = 0 },
         strip,
     }
 end
@@ -500,7 +1420,7 @@ function RideScreen:build(model)
 
     self.model_for_header = model
     table.insert(stack, self:buildHeader(model.header or {}))
-    table.insert(stack, hline(w, line))
+    table.insert(stack, VerticalSpan:new{ width = line })
     y = y + self.header_h + line
 
     local call_h = 0
@@ -511,17 +1431,30 @@ function RideScreen:build(model)
         y = y + call_h
     end
 
+    -- Without music controls the bottom row is gone and the directions get the room.
+    local row_h = model.hide_media and 0 or self.row_h + line
+
     local msg_h = 0
     local msg_widget
     if model.message then
-        local msg_y = h - self.row_h - line - math.floor(math.min(w, h) * 0.17)
+        local msg_y = h - row_h - math.floor(math.min(w, h) * 0.17)
         msg_widget, msg_h = self:buildMessage(model.message, msg_y)
         msg_h = msg_h + line
     end
 
-    local body_h = h - y - msg_h - self.row_h - line
-    if model.mode == "nav" then
-        table.insert(stack, self:buildNav(model, body_h, model.call ~= nil))
+    local body_h = h - y - msg_h - row_h
+    if model.drawer then
+        table.insert(stack, self:buildDrawer(model, body_h, y))
+    elseif model.apps then
+        table.insert(stack, self:buildApps(model.apps, body_h, y))
+    elseif model.confirm then
+        table.insert(stack, self:buildConfirm(model.confirm, body_h, y))
+    elseif model.panel then
+        table.insert(stack, self:buildPanel(model.panel, body_h, y))
+    elseif model.map_big and not model.docks then
+        table.insert(stack, self:buildMap(model, body_h, y))
+    elseif model.mode == "nav" then
+        table.insert(stack, self:buildNav(model, body_h, model.call ~= nil, y))
     else
         table.insert(stack, self:buildStatus(model, body_h, y))
     end
@@ -530,8 +1463,10 @@ function RideScreen:build(model)
         table.insert(stack, hline(w, line))
         table.insert(stack, msg_widget)
     end
-    table.insert(stack, hline(w, line))
-    table.insert(stack, self:buildControls(model.media))
+    if not model.hide_media then
+        table.insert(stack, VerticalSpan:new{ width = line })
+        table.insert(stack, self:buildControls(model.media, model.drawer ~= nil))
+    end
 
     return FrameContainer:new{
         dimen = self.dimen:copy(),

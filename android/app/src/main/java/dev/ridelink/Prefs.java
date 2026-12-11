@@ -19,4 +19,82 @@ final class Prefs {
 
     static boolean rideFocus(Context c) { return p(c).getBoolean("ride_focus", true); }
     static void setRideFocus(Context c, boolean v) { p(c).edit().putBoolean("ride_focus", v).apply(); }
+
+    /** Places shown on the way ("water", "cafe"…) and "dock". Water, toilets, cafés and docks start on. */
+    static boolean show(Context c, String kind) {
+        return p(c).getBoolean("show_" + kind, kind.equals("water") || kind.equals("toilets") || kind.equals("cafe") || kind.equals("dock"));
+    }
+    static void setShow(Context c, String kind, boolean v) { p(c).edit().putBoolean("show_" + kind, v).apply(); }
+
+    /** Off until the rider agrees: it sends the route to Open-Meteo. Never part of a backup. */
+    static boolean elevation(Context c) { return p(c).getBoolean("elevation", false); }
+    static void setElevation(Context c, boolean v) { p(c).edit().putBoolean("elevation", v).apply(); }
+
+    /** Distances in metres: {smallest, largest, step, default}. */
+    static final int[] OFF_ROUTE = {50, 500, 25, 150}, AHEAD = {500, 3000, 250, 1500}, DOCK = {200, 800, 50, 400};
+
+    static int distance(Context c, String key, int[] range) {
+        return fit(p(c).getInt(key, range[3]), range);
+    }
+    static void setDistance(Context c, String key, int v, int[] range) { p(c).edit().putInt(key, fit(v, range)).apply(); }
+    private static int fit(int v, int[] r) {
+        v = Math.max(r[0], Math.min(r[1], v));
+        return r[0] + Math.round((v - r[0]) / (float) r[2]) * r[2];
+    }
+
+    /** Off by default: on the rider's own hotspot nobody else is on the network. */
+    /** A "Strava ▶" button on the e-reader that starts a ride recording. Off unless asked for. */
+    static boolean stravaStart(Context c) { return p(c).getBoolean("strava_start", false); }
+    static void setStravaStart(Context c, boolean on) { p(c).edit().putBoolean("strava_start", on).apply(); }
+
+    /** App tiles on the e-reader. Off unless asked for; no app is picked to begin with. */
+    static boolean appScreen(Context c) { return p(c).getBoolean("app_screen", false); }
+    static void setAppScreen(Context c, boolean on) { p(c).edit().putBoolean("app_screen", on).apply(); }
+
+    static java.util.List<String> tileApps(Context c) {
+        String saved = p(c).getString("tile_apps", "");
+        return new java.util.ArrayList<>(saved.isEmpty() ? java.util.Collections.<String>emptyList()
+                : java.util.Arrays.asList(saved.split(",")));
+    }
+
+    static void setTileApp(Context c, String pkg, boolean on) {
+        java.util.List<String> apps = tileApps(c);
+        apps.remove(pkg);
+        if (on) apps.add(pkg);
+        p(c).edit().putString("tile_apps", String.join(",", apps)).apply();
+    }
+
+    static boolean requirePairing(Context c) { return p(c).getBoolean("require_pairing", false); }
+    static void setRequirePairing(Context c, boolean on) { p(c).edit().putBoolean("require_pairing", on).apply(); }
+
+    /** What the e-reader must then send with every request. Not part of the backup. */
+    static synchronized String pairingCode(Context c) {
+        String code = p(c).getString("pairing_code", null);
+        return code != null ? code : newPairingCode(c);
+    }
+    static synchronized String newPairingCode(Context c) {
+        String code = String.format(java.util.Locale.ROOT, "%06d", new java.security.SecureRandom().nextInt(1_000_000));
+        p(c).edit().putString("pairing_code", code).apply();
+        return code;
+    }
+
+    // ---- What the e-reader shows, in the rider's order ----
+
+    /** Everything that can be switched or reordered; the turn arrow is always there. */
+    static final String[] DISPLAY = {"speed", "map", "pois", "sky", "media", "strava", "comms"};
+
+    static java.util.List<String> displayOrder(Context c) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        java.util.List<String> known = java.util.Arrays.asList(DISPLAY);
+        for (String k : p(c).getString("display_order", "").split(",")) {
+            if (known.contains(k) && !out.contains(k)) out.add(k);
+        }
+        for (String k : DISPLAY) if (!out.contains(k)) out.add(k);
+        return out;
+    }
+    static void setDisplayOrder(Context c, java.util.List<String> order) {
+        p(c).edit().putString("display_order", String.join(",", order)).apply();
+    }
+    static boolean displays(Context c, String key) { return p(c).getBoolean("display_" + key, true); }
+    static void setDisplays(Context c, String key, boolean v) { p(c).edit().putBoolean("display_" + key, v).apply(); }
 }

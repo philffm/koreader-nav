@@ -23,6 +23,8 @@ final class StateServer {
     private static final String TAG = "RideLink";
 
     interface StateSource {
+        /** The pairing code a request has to carry, or null if none is needed. */
+        String code();
         String json();
         /** The current turn arrow from another navigation app, as PNG, or null. */
         byte[] turnPng();
@@ -34,6 +36,30 @@ final class StateServer {
     private final ExecutorService workers = Executors.newFixedThreadPool(4);
     private volatile ServerSocket socket;
     private Thread acceptor;
+    private static final int MAX_WRONG = 10;
+    /** Different wrong codes per address in the last minute, against guessing. */
+    private final java.util.Map<InetAddress, java.util.Set<String>> wrong = new java.util.HashMap<>();
+    private long wrongSince;
+    /** When a request was last turned away, for the app to say so. */
+    static volatile long rejectedAt;
+
+    private synchronized boolean paired(InetAddress from, String given) {
+        String needed = source.code();
+        if (needed == null) return true;
+        long now = System.currentTimeMillis();
+        if (now - wrongSince > 60_000) {
+            wrong.clear();
+            wrongSince = now;
+        }
+        java.util.Set<String> tried = wrong.get(from);
+        if (tried != null && tried.size() >= MAX_WRONG) return false;
+        if (given != null && java.security.MessageDigest.isEqual(
+                given.getBytes(StandardCharsets.UTF_8), needed.getBytes(StandardCharsets.UTF_8))) return true;
+        rejectedAt = now;
+        // A reader repeating its old code is not guessing: only new values count.
+        if (given != null) wrong.computeIfAbsent(from, a -> new java.util.HashSet<>()).add(given);
+        return false;
+    }
 
     StateServer(StateSource source) {
         this.source = source;
@@ -78,14 +104,18 @@ final class StateServer {
             if (requestLine == null) return;
             String[] parts = requestLine.split(" ");
             String path = parts.length > 1 ? parts[1].split("\\?")[0] : "";
-            // Drain headers so the client isn't reset mid-send.
-            String line;
-            while ((line = in.readLine()) != null && !line.isEmpty()) { /* skip */ }
+            // Read all headers, so the client isn't reset mid-send.
+            String line, code = null;
+            while ((line = in.readLine()) != null && !line.isEmpty()) {
+                if (line.regionMatches(true, 0, "X-RideLink-Code:", 0, 16)) code = line.substring(16).trim();
+            }
 
             OutputStream out = c.getOutputStream();
             String result;
             byte[] png;
-            if ("GET".equals(parts[0]) && "/state".equals(path)) {
+            if (!paired(c.getInetAddress(), code)) {
+                respond(out, "401 Unauthorized", "text/plain; charset=utf-8", "Pairing code needed\n");
+            } else if ("GET".equals(parts[0]) && "/state".equals(path)) {
                 respond(out, "200 OK", "application/json; charset=utf-8", source.json());
             } else if ("GET".equals(parts[0]) && "/turn.png".equals(path) && (png = source.turnPng()) != null) {
                 respond(out, "200 OK", "image/png", png);

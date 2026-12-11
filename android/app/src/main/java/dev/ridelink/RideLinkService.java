@@ -41,10 +41,13 @@ public class RideLinkService extends Service {
     private HandlerThread worker;
     private Handler handler;
     private StateServer server;
+    private Ride ride;
     private ContentObserver observer;
     private String observedPackage;
     private volatile long lastNavigatingAt = System.currentTimeMillis();
     private volatile long lastRequestAt = System.currentTimeMillis();
+    /** When an e-reader last asked for the state; 0 = not since this app started. */
+    static volatile long readerSeenAt;
 
     static String latest() { return latestJson; }
 
@@ -70,9 +73,13 @@ public class RideLinkService extends Service {
         worker = new HandlerThread("RideLink-worker");
         worker.start();
         handler = new Handler(worker.getLooper());
+        ride = new Ride(this, worker.getLooper());
         server = new StateServer(new StateServer.StateSource() {
+            @Override public String code() {
+                return Prefs.requirePairing(RideLinkService.this) ? Prefs.pairingCode(RideLinkService.this) : null;
+            }
             @Override public String json() {
-                lastRequestAt = System.currentTimeMillis();
+                lastRequestAt = readerSeenAt = System.currentTimeMillis();
                 return latest();
             }
             @Override public byte[] turnPng() { return NotificationNav.turnPng(); }
@@ -129,6 +136,18 @@ public class RideLinkService extends Service {
                 try { return Extras.startRoute(this, Integer.parseInt(p[1])); }
                 catch (NumberFormatException e) { return false; }
             case "assistant": return Extras.assistant(this);
+            case "place": return ride != null && ride.routeToPlace(p[1]);
+            case "app":
+                if (!Prefs.appScreen(this)) return false;
+                try { return Apps.open(this, Integer.parseInt(p[1])); }
+                catch (NumberFormatException e) { return false; }
+            case "strava":
+                // Only if switched on here, and never on top of a running recording.
+                return Prefs.stravaStart(this) && !MediaListener.stravaRecording() && Extras.startStrava(this);
+            case "dock": return ride != null && ride.routeToDock(p[1]);
+            case "places":
+                if (ride != null) ride.wantPlaces();
+                return true;
             case "message":
                 if ("reply".equals(p[1])) return MediaListener.replyToMessage(this);
                 if ("dismiss".equals(p[1])) return MediaListener.dismissMessage();
@@ -168,6 +187,21 @@ public class RideLinkService extends Service {
             state.put("rain", Extras.rain() == null ? JSONObject.NULL : Extras.rain());
             state.put("places", Places.names(this));
             state.put("can_open_apps", Extras.canOpenApps(this));
+            if (ride != null) ride.update(state, navigating);
+            if (Prefs.appScreen(this) && Extras.canOpenApps(this)) state.put("apps", Apps.state(this));
+
+            // The rider's choice. What is switched off isn't sent at all.
+            org.json.JSONArray display = new org.json.JSONArray();
+            for (String key : Prefs.displayOrder(this)) if (Prefs.displays(this, key)) display.put(key);
+            state.put("display", display);
+            if (!Prefs.displays(this, "comms")) { state.remove("call"); state.remove("message"); }
+            if (!Prefs.displays(this, "strava")) state.remove("strava");
+            // Without notification access we couldn't tell whether Strava is already recording.
+            if (Prefs.stravaStart(this) && MediaListener.stravaState() == null && MediaBridge.hasAccess(this)
+                    && Extras.canOpenApps(this) && Extras.hasStrava(this)) {
+                state.put("strava_start", true);
+            }
+            if (!Prefs.displays(this, "speed")) state.remove("speed_kmh");
         } catch (JSONException ignored) { }
         latestJson = state.toString();
 
@@ -213,11 +247,22 @@ public class RideLinkService extends Service {
                 .setContentIntent(open)
                 .setOngoing(true)
                 .build();
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
+        if (Build.VERSION.SDK_INT < 29) {
             startForeground(NOTIFICATION_ID, n);
+            return;
         }
+        int special = Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0;
+        // The location type is what lets speed keep updating with the phone in a pocket.
+        if (Extras.hasLocation(this)) {
+            try {
+                startForeground(NOTIFICATION_ID, n, special | ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+                return;
+            } catch (SecurityException e) {
+                Log.w(TAG, "Location not available from the background: " + e.getMessage());
+            }
+        }
+        if (special != 0) startForeground(NOTIFICATION_ID, n, special);
+        else startForeground(NOTIFICATION_ID, n);
     }
 
     @Override
@@ -226,6 +271,7 @@ public class RideLinkService extends Service {
         MediaListener.focusOff();
         if (handler != null) {
             handler.removeCallbacksAndMessages(null);
+            ride.stop();
             unobserve();
         }
         if (server != null) server.stop();

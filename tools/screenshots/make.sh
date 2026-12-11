@@ -35,6 +35,7 @@ return {
     ["ridedisplay_port"] = 8766,
     ["ridedisplay_auto_open"] = false,
     ["ridedisplay_auto_night"] = true,
+    ["ridedisplay_rider"] = "${RIDER:-race}",
     ["ridedisplay_rotation"] = $5,
     ["home_dir"] = "$HOME_DIR",
     ["lastdir"] = "$HOME_DIR",
@@ -43,7 +44,7 @@ LUA
     rm -f "$OUT/$2"
     python3 "$HERE/scenes.py" "$1" & SERVER=$!
     sleep 1
-    (cd "$KO" && KO_HOME=$HOME_DIR RD_SHOT="$OUT/$2" EMULATE_READER_W=$3 EMULATE_READER_H=$4 EMULATE_READER_DPI=300 \
+    (cd "$KO" && KO_HOME=$HOME_DIR RD_TAP="${6:-}" RD_WAIT="${7:-}" RD_SHOT="$OUT/$2" EMULATE_READER_W=$3 EMULATE_READER_H=$4 EMULATE_READER_DPI=300 \
         "$BIN" >"$HOME_DIR/log.txt" 2>&1) || { echo "KOReader failed for $2, log: $HOME_DIR/log.txt"; }
     kill $SERVER 2>/dev/null; wait $SERVER 2>/dev/null || true; SERVER=
     if [ -f "$OUT/$2" ]; then echo "made $OUT/$2"; else echo "NOT made: $2 (log: $HOME_DIR/log.txt)"; fi
@@ -56,4 +57,18 @@ shot ready     ready.png      $W $H 0
 shot podcast   podcast.png    $W $H 0
 shot gmaps     google-maps.png $W $H 0
 shot night     night.png      $W $H 0
+shot docks     docks.png      $W $H 0
+shot map       route.png      $W $H 0
 shot nav       landscape.png  $W $H 1
+shot map       arrow.png      $W $H 0 map
+shot places    places.png     $W $H 0 places
+shot queue     queue.png      $W $H 0 queue
+shot docks     dock-ask.png   $W $H 0 dockask
+shot arrived   arrived.png    $W $H 0
+shot climb     climb.png      $W $H 0
+shot long      long.png       $W $H 0
+shot intl      intl.png       $W $H 0
+shot cheer     cheer.png      $W $H 0 "" 6
+shot strava    strava.png     $W $H 0
+shot apps      apps.png       $W $H 0 apps
+shot placeask  place-ask.png  $W $H 0 placeask

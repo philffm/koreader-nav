@@ -56,7 +56,12 @@ final class Extras {
     private static volatile long rainCheckedAt;
     private static volatile String rainText;
 
+    private static volatile org.json.JSONObject windNow;
+
     static String rain() { return rainText; }
+
+    /** {"speed": km/h, "from": degrees} from the same forecast, or null. */
+    static org.json.JSONObject wind() { return windNow; }
 
     /** Refresh the rain forecast at most every 10 minutes, off the calling thread. */
     static void maybeCheckRain(Context c) {
@@ -69,9 +74,16 @@ final class Extras {
         double lat = Math.round(l.getLatitude() * 100) / 100.0, lon = Math.round(l.getLongitude() * 100) / 100.0;
         new Thread(() -> {
             try {
-                rainText = rainFrom(fetch(String.format(Locale.ROOT,
+                String forecast = fetch(String.format(Locale.ROOT,
                         "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f"
-                                + "&minutely_15=precipitation&forecast_minutely_15=5&timezone=UTC", lat, lon)));
+                                + "&minutely_15=precipitation&forecast_minutely_15=5&timezone=UTC"
+                                + "&current=wind_speed_10m,wind_direction_10m", lat, lon));
+                rainText = rainFrom(forecast);
+                JSONObject current = new JSONObject(forecast).optJSONObject("current");
+                if (current != null) {
+                    windNow = new JSONObject().put("speed", Math.round(current.optDouble("wind_speed_10m", 0)))
+                            .put("from", Math.round(current.optDouble("wind_direction_10m", 0)));
+                }
             } catch (Exception e) {
                 Log.w(TAG, "Rain check failed: " + e.getMessage());
             }
@@ -87,11 +99,20 @@ final class Extras {
         return null;
     }
 
-    private static String fetch(String url) throws Exception {
+    static String fetch(String url) throws Exception {
+        return fetch(url, 8000);
+    }
+
+    static String fetch(String url, int readTimeoutMs) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(8000);
-        con.setReadTimeout(8000);
-        con.setRequestProperty("User-Agent", "RideLink");
+        con.setReadTimeout(readTimeoutMs);
+        con.setRequestProperty("User-Agent", "RideLink/0.1");
+        int status = con.getResponseCode();
+        if (status >= 400) {
+            con.disconnect();
+            throw new java.io.IOException("HTTP " + status);
+        }
         try (InputStream in = con.getInputStream()) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
@@ -107,14 +128,22 @@ final class Extras {
     /** Start a cycling route in CoMaps from here to saved place #index. */
     static boolean startRoute(Context c, int index) {
         List<Places.Place> places = Places.load(c);
+        if (index < 0 || index >= places.size()) return false;
+        Places.Place p = places.get(index);
+        return routeTo(c, p.lat, p.lon, p.name);
+    }
+
+    /** Start a cycling route in CoMaps from here. */
+    static boolean routeTo(Context c, double lat, double lon, String name) {
         String pkg = NavReader.findComaps(c);
         Location here = lastLocation(c);
-        if (index < 0 || index >= places.size() || pkg == null || here == null || !canOpenApps(c)) return false;
-        Places.Place p = places.get(index);
+        if (pkg == null || here == null || !canOpenApps(c)) {
+            Log.w(TAG, "No route: CoMaps " + (pkg != null) + ", location " + (here != null) + ", may open apps " + canOpenApps(c));
+            return false;
+        }
         Uri uri = Uri.parse(String.format(Locale.ROOT,
                 "cm://route?sll=%.6f,%.6f&saddr=%s&dll=%.6f,%.6f&daddr=%s&type=bicycle",
-                here.getLatitude(), here.getLongitude(), Uri.encode("My position"),
-                p.lat, p.lon, Uri.encode(p.name)));
+                here.getLatitude(), here.getLongitude(), Uri.encode("My position"), lat, lon, Uri.encode(name)));
         Intent i = new Intent(Intent.ACTION_VIEW, uri).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             c.startActivity(i);
@@ -125,12 +154,59 @@ final class Extras {
         }
     }
 
-    /** Open the phone's voice assistant. */
+    private static final String GOOGLE = "com.google.android.googlequicksearchbox";
+
+    /** The assistant chosen in the phone's settings, or Google. */
+    private static String assistantPackage(Context c) {
+        try {
+            String component = Settings.Secure.getString(c.getContentResolver(), "assistant");
+            if (component != null && component.indexOf('/') > 0) return component.substring(0, component.indexOf('/'));
+            Log.i(TAG, "No assistant set; using Google");
+        } catch (SecurityException e) {
+            Log.w(TAG, "Can't read the assistant setting, using Google: " + e.getMessage());
+        }
+        return GOOGLE;
+    }
+
+    /**
+     * Open the phone's own assistant, already listening. The intent names its package:
+     * without that, Android offers every app that handles voice commands.
+     */
+    private static final String STRAVA = "com.strava";
+
+    static boolean hasStrava(Context c) {
+        return c.getPackageManager().getLaunchIntentForPackage(STRAVA) != null;
+    }
+
+    /** Start recording a ride in Strava, with Android's "track a bike ride" intent. */
+    static boolean startStrava(Context c) {
+        if (!canOpenApps(c)) return false;
+        Intent i = new Intent("vnd.google.fitness.TRACK").setPackage(STRAVA)
+                .setType("vnd.google.fitness.activity/biking")
+                .putExtra("actionStatus", "ActiveActionStatus")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            c.startActivity(i);
+            Log.i(TAG, "Strava: asked to record a ride");
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not start Strava", e);
+            return false;
+        }
+    }
+
     static boolean assistant(Context c) {
         if (!canOpenApps(c)) return false;
-        for (String action : new String[]{Intent.ACTION_VOICE_COMMAND, Intent.ACTION_ASSIST}) {
+        String pkg = assistantPackage(c);
+        // "Listen now" entries first; ASSIST only opens the assistant.
+        for (String action : new String[]{
+                "android.intent.action.VOICE_ASSIST",
+                "android.speech.action.VOICE_SEARCH_HANDS_FREE",
+                Intent.ACTION_VOICE_COMMAND,
+                Intent.ACTION_ASSIST}) {
             try {
-                c.startActivity(new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                c.startActivity(new Intent(action).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                Log.i(TAG, "Assistant: " + pkg + " via " + action);
                 return true;
             } catch (RuntimeException ignored) { }
         }

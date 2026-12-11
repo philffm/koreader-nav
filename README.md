@@ -55,6 +55,31 @@ It has two parts:
 - **Voice assistant**: 🎤 opens the phone's assistant.
 - **Start a route** to a saved place. Save places from CoMaps: open a place → Share → RideLink.
 
+**While riding**
+- **Speed** from the phone's GPS.
+- **Pin button**: the nearest place of every kind, with distance and direction, any time.
+- **Shelter** when rain is coming, **bike parking** near the goal.
+- **Shops** on the pin button: bakery, supermarket, bike shop, air pump, station. Opening hours aren’t checked.
+- **Elevation profile** with a card before climbs (optional, CoMaps only).
+- **Route line** (CoMaps): your way ahead, large, with places beside it; tap for the big arrow. No street map.
+- **Start Strava** (off by default, switch it on in RideLink → Display): a button next to the arrival time starts a ride recording on the phone. Stop and save in Strava.
+- **App screen** (off by default): pick up to six apps in RideLink → Display, then the tiles button in the top bar opens them on the phone.
+- **Ride to a place**: tap water, café, toilets… (around the arrow, on the route line or in the pin list), confirm, and CoMaps plans the way there.
+- **Little rider** on the progress line: race, folding or cargo bike, handbike, or none (plugin menu).
+- **Docks at the goal**: free docks and bikes at up to three stations, live; tap one to ride there instead.
+- **Your distances**: how far off the route and ahead to show places, and how close docks must be.
+- **Up next**: if your music player shares its queue, tap the title to pull it up and pick a track.
+- **Around the arrow** (switchable): the nearest drinking water, toilets, café, e-bike charger, phone charging or repair station
+  (you choose), along your CoMaps route or ahead of you. Free bike-share docks near the destination.
+- **Wind** (“Headwind 22 km/h”) and **daylight** (“Dark in 25 min”).
+- **Ride summary** when navigation ends: distance, time, average speed.
+
+**Your setup** (RideLink’s tabs)
+- **Display**: drag what comes first on the e-reader and switch things off.
+- **Places**: reorder or remove saved places.
+- **Load my area**: keep the places within 10 km (or along your CoMaps route) on the phone.
+- **Backup**: export and import the setup as JSON.
+
 **Reader**
 - **Header**: clock, phone and reader battery (highlighted when low), rain warning (“Rain in 30 min”), Ride Focus.
 - **Strava**: ride time and distance while Strava records.
@@ -88,8 +113,9 @@ and [CoMaps](https://github.com/comaps/comaps) 2026.11 or newer (or another navi
 Download both from the [latest release](https://github.com/philffm/koreader-nav/releases/latest):
 `RideLink-x.y.z.apk` for the phone and `ridedisplay.koplugin-x.y.z.zip` for the e-reader.
 
-> **Use your own phone hotspot.** RideLink has no password yet: anyone on the same Wi-Fi could read message previews
-> and press the buttons. Don't use it on shared Wi-Fi.
+> **Use your own phone hotspot.** On shared Wi-Fi, anyone could read message previews and press the buttons.
+> If you have to use it, switch on *Pairing code* in RideLink's Ride tab and enter the code on the reader
+> (*Ride display → Pairing code*). The connection is not encrypted either way.
 
 ### Phone
 
@@ -120,6 +146,12 @@ On home Wi-Fi instead of a hotspot, enter the phone's address under Ride display
 - The phone's server only answers devices on the local network. Message previews are only sent to the reader on that network.
 - The rain warning asks [Open-Meteo](https://open-meteo.com) for the forecast, with your location rounded to about 1 km,
   at most every 10 minutes. Without the location permission, it's off.
+- Looked-up places are kept on the phone for two weeks. The public OpenStreetMap servers are sometimes
+  overloaded; RideLink then waits longer between tries.
+- The elevation profile is **off by default**. Switched on, points along your route (to about 100 m) go to
+  [Open-Meteo](https://open-meteo.com), including roughly where you start and where you’re going.
+- Places on the way are looked up in [OpenStreetMap](https://www.openstreetmap.org) (Overpass API at ovp.dresel.systems, or overpass.private.coffee if that fails) with your location rounded
+  to about 1 km, and free docks at [CityBikes](https://citybik.es). Switch them off in RideLink under “Show on the way”.
 
 ## Status
 

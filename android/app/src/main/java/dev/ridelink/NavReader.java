@@ -27,6 +27,8 @@ final class NavReader {
 
     private NavReader() {}
 
+    private static String loggedRoute;
+
     /** The installed CoMaps package that offers the navigation provider, or null. */
     static String findComaps(Context context) {
         PackageManager pm = context.getPackageManager();
@@ -98,6 +100,13 @@ final class NavReader {
                 out.put("next_street", string(c, "next_street"));
                 out.put("completion_percent", real(c, "completion_percent"));
                 out.put("dest_title", string(c, "dest_title"));
+                int destCol = c.getColumnIndex("dest_lat");
+                String route = session + ", route points " + integer(c, "route_point_count")
+                        + ", destination " + (destCol >= 0 && !c.isNull(destCol) ? "given" : "missing");
+                if (!route.equals(loggedRoute)) {
+                    loggedRoute = route; // no coordinates: just whether CoMaps offers them
+                    android.util.Log.i("RideLink", "CoMaps: " + route);
+                }
                 // For sunset-based night mode on the reader.
                 int lat = c.getColumnIndex("dest_lat"), lon = c.getColumnIndex("dest_lon");
                 if (lat >= 0 && lon >= 0 && !c.isNull(lat) && !c.isNull(lon)) {

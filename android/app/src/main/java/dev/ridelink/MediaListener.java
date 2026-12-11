@@ -133,6 +133,10 @@ public class MediaListener extends NotificationListenerService {
                 .put("can_reply", replyAction(n) != null);
     }
 
+    static boolean stravaRecording() {
+        return strava != null;
+    }
+
     static JSONObject stravaState() throws JSONException {
         StatusBarNotification s = strava;
         if (s == null) return null;

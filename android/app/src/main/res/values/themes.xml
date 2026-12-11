@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.RideLink" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#006a60</item>
+        <item name="colorOnPrimary">#ffffff</item>
+        <item name="colorPrimaryContainer">#9ef2e4</item>
+        <item name="colorOnPrimaryContainer">#00201c</item>
+        <item name="colorSecondaryContainer">#9ef2e4</item>
+        <item name="colorOnSecondaryContainer">#00201c</item>
+        <item name="android:colorBackground">#f4fbf8</item>
+        <item name="colorSurface">#f4fbf8</item>
+        <item name="colorSurfaceContainer">#e9efed</item>
+        <item name="colorSurfaceContainerHighest">#e3eae7</item>
+        <item name="colorOnSurface">#161d1b</item>
+        <item name="colorOnSurfaceVariant">#3f4946</item>
+        <item name="colorOutline">#6f7976</item>
+        <item name="android:statusBarColor">#f4fbf8</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

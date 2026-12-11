@@ -63,14 +63,20 @@ function RideDisplay:url(path)
     return string.format("http://%s:%d%s", host, port, path or "/state")
 end
 
+--- Every request carries the pairing code shown in RideLink.
+function RideDisplay:headers()
+    return { ["X-RideLink-Code"] = G_reader_settings:readSetting("ridedisplay_code") or "" }
+end
+
 --- Command to the phone, e.g. "media/toggle", "call/answer", "message/reply".
 function RideDisplay:command(path)
     local url = self:url("/" .. path)
-    if not url then return end
+    if not url then return false end
     socketutil:set_timeout(1, 1.5)
-    local code = socket.skip(1, http.request{ url = url, method = "POST", sink = ltn12.sink.null() })
+    local code = socket.skip(1, http.request{ url = url, method = "POST", headers = self:headers(), sink = ltn12.sink.null() })
     socketutil:reset_timeout()
     logger.dbg("RideDisplay: command", path, "->", code)
+    return code == 200
 end
 
 --- Night mode at sunset: inverted screen and frontlight on; back to how it was by day.
@@ -145,7 +151,7 @@ function RideDisplay:imageFile(path)
     local fh = io.open(tmp, "wb")
     if not fh then return nil end
     socketutil:set_timeout(1, 2)
-    local code = socket.skip(1, http.request{ url = url, sink = ltn12.sink.file(fh) })
+    local code = socket.skip(1, http.request{ url = url, headers = self:headers(), sink = ltn12.sink.file(fh) })
     socketutil:reset_timeout()
     if code ~= 200 then
         os.remove(tmp)
@@ -164,11 +170,14 @@ function RideDisplay:fetch()
     if not url then return nil, _("Phone address unknown. Join the phone's hotspot or set the address.") end
     local sink = {}
     socketutil:set_timeout(1, 1.5)
-    local code, headers, status = socket.skip(1, http.request{ url = url, sink = ltn12.sink.table(sink) })
+    local code, headers, status = socket.skip(1, http.request{ url = url, headers = self:headers(), sink = ltn12.sink.table(sink) })
     socketutil:reset_timeout()
     if headers == nil then
         logger.dbg("RideDisplay: no response from", url, status or code)
         return nil, _("Can't reach RideLink at ") .. url
+    end
+    if code == 401 then
+        return nil, _("Enter the pairing code from RideLink: menu, Ride display, Pairing code.")
     end
     if code ~= 200 then
         return nil, _("RideLink answered ") .. tostring(code)
@@ -185,7 +194,7 @@ function RideDisplay:onStartRideDisplay()
         if self.screen then return end
         self.screen = RideScreen:new{
             fetch = function() return self:fetch() end,
-            command = function(name) self:command(name) end,
+            command = function(name) return self:command(name) end,
             set_night = function(dark) self:setNight(dark) end,
             image_file = function(path) return self:imageFile(path) end,
             icons_dir = self.path .. "/icons",
@@ -221,6 +230,27 @@ function RideDisplay:editHost(touchmenu_instance)
     dialog:onShowKeyboard()
 end
 
+function RideDisplay:editCode(touchmenu_instance)
+    local dialog
+    dialog = InputDialog:new{
+        title = _("Pairing code"),
+        description = _("The six digits shown in RideLink on the phone."),
+        input = G_reader_settings:readSetting("ridedisplay_code") or "",
+        input_type = "string",
+        buttons = {{
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
+            { text = _("Save"), is_enter_default = true, callback = function()
+                local value = dialog:getInputText():gsub("%D", "")
+                G_reader_settings:saveSetting("ridedisplay_code", value ~= "" and value or nil)
+                UIManager:close(dialog)
+                if touchmenu_instance then touchmenu_instance:updateItems() end
+            end },
+        }},
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
 function RideDisplay:testConnection()
     NetworkMgr:runWhenConnected(function()
         local state, err = self:fetch()
@@ -234,6 +264,20 @@ function RideDisplay:testConnection()
         end
         UIManager:show(InfoMessage:new{ text = text })
     end)
+end
+
+function RideDisplay:riderMenu()
+    local items = {}
+    for _i, choice in ipairs({ { "race", _("Race bike") }, { "folding", _("Folding bike") },
+            { "cargo", _("Cargo bike") }, { "hand", _("Handbike") },
+            { "none", _("No rider") } }) do
+        table.insert(items, {
+            text = choice[2],
+            checked_func = function() return (G_reader_settings:readSetting("ridedisplay_rider") or "race") == choice[1] end,
+            callback = function() G_reader_settings:saveSetting("ridedisplay_rider", choice[1]) end,
+        })
+    end
+    return items
 end
 
 function RideDisplay:addToMainMenu(menu_items)
@@ -259,6 +303,17 @@ function RideDisplay:addToMainMenu(menu_items)
                 text = _("Night mode at sunset"),
                 checked_func = function() return G_reader_settings:nilOrTrue("ridedisplay_auto_night") end,
                 callback = function() G_reader_settings:flipNilOrTrue("ridedisplay_auto_night") end,
+            },
+            {
+                text = _("Rider on the progress line"),
+                sub_item_table = self:riderMenu(),
+            },
+            {
+                text_func = function()
+                    return _("Pairing code: ") .. (G_reader_settings:readSetting("ridedisplay_code") or _("not set"))
+                end,
+                keep_menu_open = true,
+                callback = function(touchmenu_instance) self:editCode(touchmenu_instance) end,
             },
             {
                 text_func = function()

@@ -48,7 +48,18 @@ function Shots:check()
             self.steady = self.steady + 1
         end
         -- Two quiet checks in a row (1 s) after a poll: take a fully refreshed picture.
-        if self.steady >= 2 then
+        -- A screen behind a tap: RD_TAP names the start of the tap region to press first.
+        local tap = os.getenv("RD_TAP")
+        if self.steady >= 2 and tap and tap ~= "" and not self.tapped then
+            for _, r in ipairs(ride.regions) do
+                if tostring(r.action):sub(1, #tap) == tap then
+                    self.tapped, self.steady = true, 0
+                    ride:onTapControl(nil, { pos = { x = r.x + math.floor(r.w / 2), y = r.y + math.floor(r.h / 2) } })
+                    break
+                end
+            end
+        end
+        if self.steady >= 2 and self.waited >= (tonumber(os.getenv("RD_WAIT")) or 0) then
             UIManager:setDirty(ride, "full")
             UIManager:scheduleIn(1.5, function()
                 Screen:shot(self.out)

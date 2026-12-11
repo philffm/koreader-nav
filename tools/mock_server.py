@@ -79,9 +79,14 @@ def current_state():
                "long_form": MEDIA["track"] == 2},  # third item acts like a podcast (±30 s)
         phone={"battery": 67, "charging": False},
         focus=True,
-        strava={"title": "Recording", "text": f"{t/60:.0f}:{t%60:02.0f} · {t*0.006:.1f} km"},
+        strava={"title": f"Ride · {int(t//60)}:{int(t%60):02d} · {t*0.006:.1f} km", "text": ""},
         call=None, message=None,
-        rain="Rain in 30 min", places=["Home", "Work", "[Saved place]"], can_open_apps=True,
+        rain="Rain in 30 min", speed_kmh=17, heading=0, wind={"speed": 22, "from": 10},
+        pois=[{"kind": "water", "dist_m": 300, "dir": 45}, {"kind": "cafe", "dist_m": 450, "dir": -90}],
+        nearby=[{"kind": "water", "dist_m": 300, "dir": 45}, {"kind": "toilets", "dist_m": 900, "dir": 0}], docks={"updated": "18:49", "list": [{"id": "a1", "name": "Plaza del Ayuntamiento", "free": 7, "bikes": 12, "goal_m": 60}, {"id": "b2", "name": "Calle Colon", "free": 2, "bikes": 18, "goal_m": 180}]},
+        path={"points": [[0,-40],[0,0],[0,60],[10,90],[110,100],[120,125],[118,190],[75,225],[0,240],[-15,280]], "turn": [10,90]},
+        profile={"h": [34,36,35,41,52,68,74,70,58,49,46], "step_m": 500, "done_m": 800},
+        display=["speed", "pois", "sky", "media", "strava", "comms"], places=["Home", "Work", "[Saved place]"], can_open_apps=True,
     )
     if READY:
         s.update(status="idle", session_state="RouteNotStarted")

@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Rain warning and route start: where you are. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -23,6 +24,11 @@
 
     <!-- Android 11+ hides other apps unless listed here. -->
     <queries>
+        <package android:name="com.strava" />
+        <package android:name="com.google.android.apps.maps" />
+        <package android:name="de.komoot.android" />
+        <package android:name="net.osmand" />
+        <package android:name="net.osmand.plus" />
         <package android:name="app.comaps" />
         <package android:name="app.comaps.google" />
         <package android:name="app.comaps.fdroid" />
@@ -44,8 +50,9 @@
 
     <application
         android:label="@string/app_name"
-        android:icon="@android:drawable/ic_menu_directions"
-        android:allowBackup="false">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:theme="@style/Theme.RideLink">
 
         <activity
             android:name=".MainActivity"
@@ -71,7 +78,7 @@
         <service
             android:name=".RideLinkService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|location">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Serves live navigation from CoMaps to an e-ink bike display on the local network" />
