@@ -341,4 +341,29 @@ local near = { status = "idle", nearby = { { kind = "water", dist_m = 120, id = 
 check("asks before riding to a place", NavState.model(near, nil, { place_ask = "7" }).confirm.action, "place/7")
 check("no question without a tap", NavState.model(near).confirm, nil)
 
+
+-- A destination shared to RideLink asks first, and stays away once declined.
+do
+    local state = { v = 1, status = "navigating", turn = "TURN_RIGHT", dist_to_turn = "120 m",
+        pending = { id = "7", name = "Plaza del Ayuntamiento" } }
+    local m = NavState.model(state, nil, { now = os.time() })
+    check("pending asks", m.confirm and m.confirm.title, "Ride there?")
+    check("pending action", m.confirm and m.confirm.action, "place/7")
+    check("pending name", m.confirm and m.confirm.name, "Plaza del Ayuntamiento")
+    check("pending decline while riding", m.confirm and m.confirm.decline, "Keep my route")
+    local withApps = NavState.model({ status = "navigating", pending = { id = "7", name = "X",
+        apps = { { id = "comaps", name = "CoMaps" }, { id = "google", name = "Google Maps" } } } }, nil, { now = os.time() })
+    check("pending apps", withApps.confirm and #withApps.confirm.apps, 2)
+    check("pending app id", withApps.confirm and withApps.confirm.apps[2].id, "google")
+    check("pending save", withApps.confirm and withApps.confirm.save, "save/7")
+    check("pending decline with apps", withApps.confirm and withApps.confirm.decline, "Not now")
+    local declined = NavState.model(state, nil, { now = os.time(), pending_skip = "7" })
+    check("pending declined", declined.confirm, nil)
+    local again = NavState.model({ v = 1, status = "navigating", turn = "TURN_RIGHT", dist_to_turn = "120 m",
+        pending = { id = "8", name = "Again" } }, nil, { now = os.time(), pending_skip = "7" })
+    check("pending shared again", again.confirm and again.confirm.action, "place/8")
+    local idle = NavState.model({ v = 1, status = "idle", pending = { id = "9", name = "Home" } }, nil, { now = os.time() })
+    check("pending when idle", idle.confirm and idle.confirm.decline, "Not now")
+end
+
 if failures == 0 then print("navstate: all checks passed") else os.exit(1) end

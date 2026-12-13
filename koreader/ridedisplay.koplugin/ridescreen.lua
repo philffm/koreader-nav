@@ -76,6 +76,7 @@ function RideScreen:init()
     end
     self.redraws = 0
     self.regions = {}
+    self.line_cache = {}
     self.model = NavState.model(nil, "Connecting…", self:context())
     self[1] = self:build(self.model)
 
@@ -109,6 +110,7 @@ function RideScreen:context()
         now = os.time(),
         dock_ask = self.dock_ask_until and os.time() < self.dock_ask_until and self.dock_ask or nil,
         arrow_view = self.arrow_view,
+        pending_skip = self.pending_skip,
         place_ask = self.place_ask_until and os.time() < self.place_ask_until and self.place_ask or nil,
         cheer = self.cheer_until and os.time() < self.cheer_until and self.cheer_text or nil,
         queue_open = self.queue_until ~= nil and os.time() < self.queue_until,
@@ -119,8 +121,21 @@ end
 
 function RideScreen:show(model, force_full)
     self.model = model
+    -- What was decided, once per change: so a missing map can be explained from the log.
+    local why = string.format("mode=%s map_big=%s path=%s call=%s message=%s docks=%s panel=%s arrow_view=%s",
+        tostring(model.mode), tostring(model.map_big), tostring(model.path ~= nil), tostring(model.call ~= nil),
+        tostring(model.message ~= nil), tostring(model.docks ~= nil), tostring(model.panel ~= nil), tostring(self.arrow_view))
+    if why ~= self.last_why then
+        self.last_why = why
+        logger.info("RideDisplay: " .. why)
+    end
+    -- Every redraw builds all widgets anew; the old ones hold bitmaps (icons, text) that
+    -- must be released, or a long ride with a moving map slowly eats the reader's memory.
+    local old = self[1]
     self[1] = self:build(model)
+    if old and old.free then pcall(old.free, old) end
     self.redraws = self.redraws + 1
+    if self.redraws % 20 == 0 then collectgarbage() end
     local mode = "ui"
     if force_full or self.redraws % FULL_REFRESH_EVERY == 0 or model.mode ~= "nav" then mode = "full" end
     UIManager:setDirty(self, mode)
@@ -136,6 +151,7 @@ function RideScreen:poll()
     self.cheers = self.cheers or {}
     local cheer = NavState.cheer(state, self.cheers)
     if cheer then self.cheer_text, self.cheer_until = cheer, os.time() + 10 end
+    self.last_pending = state and type(state.pending) == "table" and tostring(state.pending.id) or nil
     local model = NavState.model(state, err, self:context())
 
     -- Night mode follows sunset at the destination; keep the last answer between routes.
@@ -179,6 +195,7 @@ function RideScreen:onTapControl(_, ges)
         self:poll()
     elseif action == "dockno" then
         self.dock_ask, self.place_ask = nil, nil
+        self.pending_skip = self.last_pending -- a shared destination that was declined stays away
         self:poll()
     elseif action == "map" then
         self.arrow_view = not self.arrow_view
@@ -203,6 +220,7 @@ function RideScreen:onTapControl(_, ges)
         if action:match("^media/queue/") then self.queue_until = nil end
         if action:match("^dock/") then self.dock_ask = nil end
         if action:match("^place/") then self.place_ask = nil end
+        if action:match("^save/") then self.pending_skip = self.last_pending end
         if action:match("^app/") then self.apps_until = nil end
         self:sendCommand(action)
     end
@@ -503,7 +521,18 @@ function RouteLine:getSize()
     return Geom:new{ w = self.width, h = self.height }
 end
 
+--- The line itself (no rider, no places): drawn once per shape, then copied. A new
+-- screen is built whenever anything changes (even the km/h), so without this the
+-- same line was painted again and again.
+function RouteLine:lineKey()
+    local parts = { self.width, self.height, self.thick }
+    for _, p in ipairs(self.path.points) do parts[#parts + 1] = p[1] .. "," .. p[2] end
+    if self.path.turn then parts[#parts + 1] = "t" .. self.path.turn[1] .. "," .. self.path.turn[2] end
+    return table.concat(parts, " ")
+end
+
 function RouteLine:paintTo(bb, x, y)
+    local started = os.clock()
     local w, h, t = self.width, self.height, self.thick
     local margin = t * 3
     local far, side = 150, 40
@@ -511,32 +540,67 @@ function RouteLine:paintTo(bb, x, y)
         far, side = math.max(far, p[2]), math.max(side, math.abs(p[1]))
     end
     local scale = math.min((h - 2 * margin) / far, (w / 2 - margin) / side)
-    local ox, oy = x + w / 2, y + h - margin
-    local function to(px, py) return math.floor(ox + px * scale), math.floor(oy - py * scale) end
-    local function dot(cx, cy, r, colour)
-        for dy = -r, r do
-            local half = math.floor(math.sqrt(r * r - dy * dy))
-            local row = cy + dy
-            if row >= y and row < y + h then
-                local from, till = math.max(x, cx - half), math.min(x + w, cx + half + 1)
-                if till > from then bb:paintRect(from, row, till - from, 1, colour) end
+    local function geometry(x0, y0)
+        local ox, oy = x0 + w / 2, y0 + h - margin
+        local function to(px, py) return math.floor(ox + px * scale), math.floor(oy - py * scale) end
+        local function dot(target, cx, cy, r, colour)
+            for dy = -r, r do
+                local half = math.floor(math.sqrt(r * r - dy * dy))
+                local row = cy + dy
+                if row >= y0 and row < y0 + h then
+                    local from, till = math.max(x0, cx - half), math.min(x0 + w, cx + half + 1)
+                    if till > from then target:paintRect(from, row, till - from, 1, colour) end
+                end
             end
         end
+        return to, dot
     end
     local r = math.max(2, math.floor(t / 2))
     local points = self.path.points
-    for i = 1, #points - 1 do
-        local ax, ay = to(points[i][1], points[i][2])
-        local bx, by = to(points[i + 1][1], points[i + 1][2])
-        local steps = math.max(1, math.floor(math.max(math.abs(bx - ax), math.abs(by - ay)) / math.max(1, r / 2)))
-        for s = 0, steps do
-            dot(math.floor(ax + (bx - ax) * s / steps), math.floor(ay + (by - ay) * s / steps), r, BLACK)
+    local function drawLine(target, x0, y0)
+        local to, dot = geometry(x0, y0)
+        for i = 1, #points - 1 do
+            local ax, ay = to(points[i][1], points[i][2])
+            local bx, by = to(points[i + 1][1], points[i + 1][2])
+            -- Circles half a radius apart: a smooth band, not a scalloped one.
+            local steps = math.max(1, math.floor(math.max(math.abs(bx - ax), math.abs(by - ay)) / math.max(1, r / 2)))
+            for st = 0, steps do
+                dot(target, math.floor(ax + (bx - ax) * st / steps), math.floor(ay + (by - ay) * st / steps), r, BLACK)
+            end
+        end
+        if self.path.turn then
+            local tx, ty = to(self.path.turn[1], self.path.turn[2])
+            dot(target, tx, ty, t, BLACK)
+            dot(target, tx, ty, math.floor(t * 0.55), WHITE)
         end
     end
-    if self.path.turn then
-        local tx, ty = to(self.path.turn[1], self.path.turn[2])
-        dot(tx, ty, t, BLACK)
-        dot(tx, ty, math.floor(t * 0.55), WHITE)
+    local screen = self.screen
+    local cache = screen and screen.line_cache
+    if cache then
+        local key = self:lineKey()
+        if cache.key ~= key or not cache.bb then
+            local ok, picture = pcall(Blitbuffer.new, w, h, bb:getType())
+            if ok and picture then
+                picture:fill(WHITE)
+                drawLine(picture, 0, 0)
+                if cache.bb then cache.bb:free() end
+                cache.bb, cache.key = picture, key
+            else
+                cache.bb, cache.key = nil, nil
+            end
+        end
+        if cache.bb then bb:blitFrom(cache.bb, x, y, 0, 0, w, h) else drawLine(bb, x, y) end
+    else
+        drawLine(bb, x, y)
+    end
+    local to = geometry(x, y)
+    if screen then
+        screen.paint_ms = (screen.paint_ms or 0) + (os.clock() - started) * 1000
+        screen.paints = (screen.paints or 0) + 1
+        if screen.paints % 30 == 0 then
+            logger.info(string.format("RideDisplay: route line %.1f ms per paint (%d paints)",
+                screen.paint_ms / screen.paints, screen.paints))
+        end
     end
     -- The rider: an arrowhead with a white edge, so it shows on the line.
     local size = math.floor(t * 2.2)
@@ -1059,12 +1123,34 @@ function RideScreen:buildConfirm(dock, h, y)
             .. "This replaces your route in CoMaps."), face = face(REGULAR, 0.038), width = w - 3 * pad,
             alignment = "center" },
     }
+    if dock.apps then
+        -- Shared destination: one pill per app that can guide there, then keep it or drop it.
+        local rows = 2 -- save, decline
+        local text_h = h - (rows + 1) * btn_h - pad
+        local by = y + text_h
+        local n = #dock.apps
+        local gap = math.floor(pad / 3)
+        local cw = math.floor((w - 2 * pad - (n - 1) * gap) / n)
+        local chips = HorizontalGroup:new{}
+        for i, app in ipairs(dock.apps) do
+            if i > 1 then table.insert(chips, HorizontalSpan:new{ width = gap }) end
+            table.insert(chips, self:button(app.name, cw, btn_h, pad + (i - 1) * (cw + gap), by,
+                dock.action .. "/" .. app.id, i ~= 1))
+        end
+        return VerticalGroup:new{ align = "center",
+            self:blackCard(text, text_h),
+            HorizontalGroup:new{ HorizontalSpan:new{ width = pad }, chips },
+            self:button("Save for later", w - 2 * pad, btn_h, pad, by + btn_h, dock.save, true),
+            self:button(dock.decline or "Not now", w - 2 * pad, btn_h, pad, by + 2 * btn_h, "dockno", true),
+            VerticalSpan:new{ width = pad },
+        }
+    end
     local text_h = h - 2 * btn_h - pad
     local by = y + text_h
     return VerticalGroup:new{ align = "center",
         self:blackCard(text, text_h),
         self:button("Yes, navigate there", w - 2 * pad, btn_h, pad, by, dock.action or ("dock/" .. dock.id), false),
-        self:button("Keep my route", w - 2 * pad, btn_h, pad, by + btn_h, "dockno", true),
+        self:button(dock.decline or "Keep my route", w - 2 * pad, btn_h, pad, by + btn_h, "dockno", true),
         VerticalSpan:new{ width = pad },
     }
 end
@@ -1485,6 +1571,8 @@ function RideScreen:onClose()
 end
 
 function RideScreen:onCloseWidget()
+    if self.line_cache and self.line_cache.bb then self.line_cache.bb:free() end
+    self.line_cache = {}
     UIManager:unschedule(self.poll_task)
     if Screen:getRotationMode() ~= self.orig_rotation then Screen:setRotationMode(self.orig_rotation) end
     UIManager:allowStandby()

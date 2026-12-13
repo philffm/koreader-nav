@@ -53,7 +53,8 @@ It has two parts:
 - **Messages**: sender and first line, Reply with “Riding, call you later”, or dismiss.
 - **Ride Focus**: Do Not Disturb while you navigate, off again a minute after you stop.
 - **Voice assistant**: 🎤 opens the phone's assistant.
-- **Start a route** to a saved place. Save places from CoMaps: open a place → Share → RideLink.
+- **Share a destination to RideLink** from CoMaps or Google Maps (place → Share → RideLink). The phone says "Destination noted", the e-reader asks "Ride there?", and a tap opens the route in your navigation app. Google Maps short links are followed once to find the coordinates (only Google's own addresses).
+- **Start a route** to a place shown on the e-reader, or to a place you saved. With Google Maps navigating, the route starts there; otherwise in CoMaps.
 
 **While riding**
 - **Speed** from the phone's GPS.

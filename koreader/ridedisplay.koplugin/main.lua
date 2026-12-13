@@ -166,7 +166,8 @@ end
 
 --- One request to the phone. Returns state table, or nil and an error message.
 function RideDisplay:fetch()
-    local url = self:url()
+    local since = self.last_seq and string.format("/state?since=%.0f", self.last_seq) or nil
+    local url = self:url(since)
     if not url then return nil, _("Phone address unknown. Join the phone's hotspot or set the address.") end
     local sink = {}
     socketutil:set_timeout(1, 1.5)
@@ -186,6 +187,11 @@ function RideDisplay:fetch()
     if not ok or type(state) ~= "table" then
         return nil, _("RideLink sent data this plugin can't read")
     end
+    -- "Nothing new since the state we have": keep it (an old phone app never says so).
+    if state.same and self.last_state and state.seq == self.last_seq then
+        return self.last_state
+    end
+    self.last_seq, self.last_state = state.seq, state
     return state
 end
 

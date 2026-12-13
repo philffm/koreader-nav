@@ -595,6 +595,26 @@ function NavState.model(state, err, ctx)
         end
     end
 
+    -- A destination shared to RideLink: ask before it replaces anything.
+    if type(state) == "table" and type(state.pending) == "table" and not model.confirm and not model.call
+            and str(state.pending.id) ~= "" and str(state.pending.id) ~= str(ctx.pending_skip) then
+        local name = str(state.pending.name)
+        model.confirm = { title = "Ride there?", name = name ~= "" and name or "Shared place",
+            text = "Shared from your phone" .. (model.mode == "nav" and "\nThis replaces your route in CoMaps." or ""),
+            action = "place/" .. str(state.pending.id),
+            decline = model.mode == "nav" and "Keep my route" or "Not now" }
+        -- Which app guides there, and keeping it for later.
+        local apps = {}
+        for _, a in ipairs(type(state.pending.apps) == "table" and state.pending.apps or {}) do
+            if str(a.id) ~= "" then apps[#apps + 1] = { id = str(a.id), name = str(a.name) ~= "" and str(a.name) or str(a.id) } end
+        end
+        if #apps > 0 then
+            model.confirm.apps = apps
+            model.confirm.save = "save/" .. str(state.pending.id)
+            model.confirm.decline = "Not now"
+        end
+    end
+
     return model
 end
 
