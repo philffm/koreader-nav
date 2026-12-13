@@ -43,13 +43,24 @@ public class RideLinkService extends Service {
     private StateServer server;
     private Ride ride;
     private ContentObserver observer;
+    private android.os.PowerManager.WakeLock wake;
     private String observedPackage;
     private volatile long lastNavigatingAt = System.currentTimeMillis();
     private volatile long lastRequestAt = System.currentTimeMillis();
     /** When an e-reader last asked for the state; 0 = not since this app started. */
     static volatile long readerSeenAt;
+    /** The last thing that went wrong, in words with the time, or "". */
+    static volatile String lastProblem = "";
+    private boolean gapNoted;
+    static boolean awake() { return instanceAwake; }
+    private static volatile boolean instanceAwake;
 
     static String latest() { return latestJson; }
+
+    /** Counts content changes; starts from the launch time so a restart never repeats a number. */
+    private static final long SEQ_BASE = System.currentTimeMillis();
+    private static volatile long seq = SEQ_BASE;
+    private String lastBody = "";
 
     static void start(Context c) {
         c.startForegroundService(new Intent(c, RideLinkService.class));
@@ -62,6 +73,14 @@ public class RideLinkService extends Service {
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             refresh();
+            instanceAwake = wake != null && wake.isHeld();
+            long gap = System.currentTimeMillis() - readerSeenAt;
+            if (readerSeenAt > 0 && gap > 40_000 && !gapNoted) {
+                gapNoted = true;
+                lastProblem = "Reader silent for 40 s at " + new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(new java.util.Date());
+            } else if (gap < 10_000) {
+                gapNoted = false;
+            }
             handler.postDelayed(this, POLL_MS);
         }
     };
@@ -70,6 +89,12 @@ public class RideLinkService extends Service {
     public void onCreate() {
         super.onCreate();
         startInForeground();
+        // Screen off must not put the CPU to sleep: the e-reader polls every second,
+        // and our own timer would otherwise stall until the phone is woken up.
+        wake = getSystemService(android.os.PowerManager.class)
+                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "ridelink:service");
+        wake.setReferenceCounted(false);
+        wake.acquire(12 * 60 * 60_000L);
         worker = new HandlerThread("RideLink-worker");
         worker.start();
         handler = new Handler(worker.getLooper());
@@ -77,6 +102,17 @@ public class RideLinkService extends Service {
         server = new StateServer(new StateServer.StateSource() {
             @Override public String code() {
                 return Prefs.requirePairing(RideLinkService.this) ? Prefs.pairingCode(RideLinkService.this) : null;
+            }
+            @Override public long seq() { return seq; }
+            @Override public byte[] page() {
+                try (java.io.InputStream in = getAssets().open("epaper.html")) {
+                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                    return out.toByteArray();
+                } catch (java.io.IOException e) {
+                    return null;
+                }
             }
             @Override public String json() {
                 lastRequestAt = readerSeenAt = System.currentTimeMillis();
@@ -136,7 +172,11 @@ public class RideLinkService extends Service {
                 try { return Extras.startRoute(this, Integer.parseInt(p[1])); }
                 catch (NumberFormatException e) { return false; }
             case "assistant": return Extras.assistant(this);
-            case "place": return ride != null && ride.routeToPlace(p[1]);
+            case "place": {
+                String[] q = p[1].split("/", 2); // "<id>" or "<id>/<app>"
+                return ride != null && ride.routeToPlace(q[0], q.length > 1 ? q[1] : "");
+            }
+            case "save": return ride != null && ride.savePending(p[1]);
             case "app":
                 if (!Prefs.appScreen(this)) return false;
                 try { return Apps.open(this, Integer.parseInt(p[1])); }
@@ -170,7 +210,10 @@ public class RideLinkService extends Service {
             }
         }
         long now = System.currentTimeMillis();
-        if (navigating) lastNavigatingAt = now;
+        if (navigating) {
+            lastNavigatingAt = now;
+            Extras.navSource = state.optString("source");
+        }
 
         // Ride Focus: Do Not Disturb while navigating; off a minute after navigation ends.
         if (navigating && Prefs.rideFocus(this)) MediaListener.focusOn();
@@ -203,6 +246,14 @@ public class RideLinkService extends Service {
             }
             if (!Prefs.displays(this, "speed")) state.remove("speed_kmh");
         } catch (JSONException ignored) { }
+        // The read time changes on every poll and nobody shows it: it would make each state "new".
+        state.remove("updated_ms");
+        String body = state.toString();
+        if (!body.equals(lastBody)) {
+            lastBody = body;
+            seq++;
+        }
+        try { state.put("seq", seq); } catch (JSONException ignored) { }
         latestJson = state.toString();
 
         // Nobody navigating and no e-reader asking for a while: stop to save battery.
@@ -276,6 +327,7 @@ public class RideLinkService extends Service {
         }
         if (server != null) server.stop();
         if (worker != null) worker.quitSafely();
+        if (wake != null && wake.isHeld()) wake.release();
         super.onDestroy();
     }
 

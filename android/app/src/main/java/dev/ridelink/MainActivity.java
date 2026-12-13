@@ -64,6 +64,7 @@ public class MainActivity extends AppCompatActivity {
     private int tab = 0;
     private boolean exportPlaces;
     private String rideShown = "";
+    private boolean diagOpen;
     private int areasShown;
 
     private final Runnable tick = new Runnable() {
@@ -172,11 +173,55 @@ public class MainActivity extends AppCompatActivity {
     private String rideKey() {
         String pkg = NavReader.findComaps(this);
         return "" + RideLinkService.running + connected() + pkg + (pkg != null && NavReader.hasAccess(this, pkg))
-                + MediaBridge.hasAccess(this) + Extras.hasLocation(this) + Extras.canOpenApps(this) + preview();
+                + MediaBridge.hasAccess(this) + Extras.hasLocation(this) + Extras.canOpenApps(this) + preview()
+                + (diagOpen ? "d" + System.currentTimeMillis() / 5000 + RideLinkService.lastProblem : "");
     }
 
     private static boolean connected() {
         return RideLinkService.running && System.currentTimeMillis() - RideLinkService.readerSeenAt < 10_000;
+    }
+
+    private static String ago(long at) {
+        if (at <= 0) return "not yet";
+        long s = Math.max(0, (System.currentTimeMillis() - at) / 1000);
+        return s < 90 ? s + " s ago" : s / 60 + " min ago";
+    }
+
+    /** What works right now, so a problem on the road can be told apart: reader, position, navigation, background. */
+    private void diagnostics(LinearLayout page) {
+        label(page, "What is working");
+        long seen = RideLinkService.readerSeenAt;
+        add(page, row("E-reader", seen == 0 ? "Has not asked yet" : "Asked " + ago(seen)
+                + (StateServer.lastClient.isEmpty() ? "" : " · " + StateServer.lastClient), null,
+                tick(seen > 0 && System.currentTimeMillis() - seen < 10_000), CARD));
+        Location fix = Extras.lastLocation(this);
+        long fixAge = fix == null ? -1 : System.currentTimeMillis() - fix.getTime();
+        add(page, row("Phone position", fix == null ? (Extras.hasLocation(this) ? "No position yet" : "Location is not allowed")
+                : "Fix " + ago(fix.getTime()) + " · ±" + Math.round(fix.getAccuracy()) + " m", null,
+                tick(fix != null && fixAge < 30_000), CARD));
+        String json = RideLinkService.latest();
+        String status = "";
+        try { status = new org.json.JSONObject(json).optString("status"); } catch (Exception ignored) { }
+        String source = Extras.navSource;
+        add(page, row("Navigation", status.equals("navigating") ? "Navigating in "
+                + (source.startsWith("com.google") ? "Google Maps" : source.startsWith("app.comaps") ? "CoMaps" : "a map app")
+                : "Not navigating", null, tick(status.equals("navigating")), CARD));
+        boolean saver = getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+        add(page, row("Background", (RideLinkService.awake() ? "Kept awake" : "Not kept awake")
+                + " · battery optimisation " + (saver ? "off" : "on"), null, tick(RideLinkService.awake() && saver), CARD));
+        String problem = RideLinkService.lastProblem;
+        if (!problem.isEmpty()) add(page, row("Last problem", problem, null, null, CARD));
+        List<String> addresses = localAddresses();
+        add(page, row("Address of this phone", addresses.isEmpty() ? "No network address" : "http://" + addresses.get(0).split(" ")[0] + ":" + StateServer.PORT, null, null, CARD));
+    }
+
+    private View tick(boolean ok) {
+        TextView t = new TextView(this);
+        t.setText(ok ? "✓" : "!");
+        t.setTextSize(20);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(ok ? PRIMARY : 0xffb3261e);
+        return t;
     }
 
     private void ride(LinearLayout page) {
@@ -185,10 +230,16 @@ public class MainActivity extends AppCompatActivity {
         String title = connected() ? "E-reader connected" : on ? "Waiting for the e-reader" : "Not sharing";
         String sub = connected() ? "Sharing over your hotspot" : on ? "Join this phone's hotspot and open Ride display"
                 : "Switch on, or just start a route";
-        add(page, row(title, sub, null, toggle(on, v -> {
+        View hero = row(title, sub + (on ? (diagOpen ? " · tap to close details" : " · tap for details") : ""), null, toggle(on, v -> {
             if (v) RideLinkService.start(this); else RideLinkService.stop(this);
             ui.postDelayed(() -> show(0), 400);
-        }), HERO));
+        }), HERO);
+        hero.setOnClickListener(v -> {
+            diagOpen = !diagOpen;
+            show(0);
+        });
+        add(page, hero);
+        if (on && diagOpen) diagnostics(page);
 
         label(page, "On your e-reader right now");
         TextView screen = new TextView(this);
@@ -295,6 +346,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void display(LinearLayout page) {
+        label(page, "Show the ride display");
+        View open = row("On this phone", "Black and white, like the e-reader. Keeps the screen on while open.", null, null, CARD);
+        open.setOnClickListener(v -> startActivity(new Intent(this, EpaperActivity.class)));
+        add(page, open);
+        List<String> addresses = localAddresses();
+        add(page, row("On any e-reader with a browser", addresses.isEmpty() ? "Join this phone's hotspot first"
+                : "Open http://" + addresses.get(0).split(" ")[0] + ":" + StateServer.PORT + " in its browser"
+                + (Prefs.requirePairing(this) ? " (a pairing code is on, so use the app's page)" : ""), null, null, CARD));
         label(page, "Drag to set what comes first");
         add(page, row("Turn arrow and distance", "Always on top", null, null, CARD));
 
@@ -308,6 +367,8 @@ public class MainActivity extends AppCompatActivity {
             Prefs.setDisplayOrder(this, order);
         });
         add(page, row("Elevation profile", "CoMaps only · uses Open-Meteo", null, elevationSwitch(), CARD));
+        add(page, row("Look up shared addresses", "Google Maps places: sends the address text to OpenStreetMap's Nominatim. Off: opens CoMaps search.",
+                null, toggle(Prefs.placeLookup(this), on -> Prefs.setPlaceLookup(this, on)), CARD));
         add(page, row("Start Strava from the e-reader", "A button next to the arrival time. Needs “Opening apps”.",
                 null, toggle(Prefs.stravaStart(this), on -> Prefs.setStravaStart(this, on)), CARD));
         boolean apps = Prefs.appScreen(this);
@@ -757,7 +818,16 @@ public class MainActivity extends AppCompatActivity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    /** Network addresses of this phone; the hotspot or Wi-Fi ones first, mobile data last. */
     private static List<String> localAddresses() {
+        List<String> all = rawAddresses();
+        List<String> out = new ArrayList<>();
+        for (String a : all) if (a.contains("wlan") || a.contains("ap")) out.add(a);
+        for (String a : all) if (!out.contains(a)) out.add(a);
+        return out;
+    }
+
+    private static List<String> rawAddresses() {
         List<String> out = new ArrayList<>();
         try {
             for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {

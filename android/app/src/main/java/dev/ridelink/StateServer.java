@@ -26,6 +26,10 @@ final class StateServer {
         /** The pairing code a request has to carry, or null if none is needed. */
         String code();
         String json();
+        /** Number of the state json() would return now; it changes whenever the content does. */
+        long seq();
+        /** The e-paper web page (static: no ride data in it), or null. */
+        byte[] page();
         /** The current turn arrow from another navigation app, as PNG, or null. */
         byte[] turnPng();
         /** Runs a command like "media/toggle"; returns the new state, or null if unknown or failed. */
@@ -42,6 +46,8 @@ final class StateServer {
     private long wrongSince;
     /** When a request was last turned away, for the app to say so. */
     static volatile long rejectedAt;
+    /** Who last asked for the state (a local address), for the app's diagnostics. */
+    static volatile String lastClient = "";
 
     private synchronized boolean paired(InetAddress from, String given) {
         String needed = source.code();
@@ -104,6 +110,8 @@ final class StateServer {
             if (requestLine == null) return;
             String[] parts = requestLine.split(" ");
             String path = parts.length > 1 ? parts[1].split("\\?")[0] : "";
+            // "/state?since=N": the reader already has state N; say so instead of sending it again.
+            String query = parts.length > 1 && parts[1].contains("?") ? parts[1].substring(parts[1].indexOf('?') + 1) : "";
             // Read all headers, so the client isn't reset mid-send.
             String line, code = null;
             while ((line = in.readLine()) != null && !line.isEmpty()) {
@@ -113,10 +121,17 @@ final class StateServer {
             OutputStream out = c.getOutputStream();
             String result;
             byte[] png;
-            if (!paired(c.getInetAddress(), code)) {
+            byte[] page;
+            if ("GET".equals(parts[0]) && ("/".equals(path) || "/epaper".equals(path)) && (page = source.page()) != null) {
+                respond(out, "200 OK", "text/html; charset=utf-8", page);
+            } else if (!paired(c.getInetAddress(), code)) {
                 respond(out, "401 Unauthorized", "text/plain; charset=utf-8", "Pairing code needed\n");
             } else if ("GET".equals(parts[0]) && "/state".equals(path)) {
-                respond(out, "200 OK", "application/json; charset=utf-8", source.json());
+                lastClient = c.getInetAddress().getHostAddress();
+                String body = source.json();
+                long now = source.seq();
+                if (query.equals("since=" + now)) body = "{\"v\":1,\"same\":true,\"seq\":" + now + "}";
+                respond(out, "200 OK", "application/json; charset=utf-8", body);
             } else if ("GET".equals(parts[0]) && "/turn.png".equals(path) && (png = source.turnPng()) != null) {
                 respond(out, "200 OK", "image/png", png);
             } else if ("POST".equals(parts[0]) && path.length() > 1

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>RideLink e-paper</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#fff;color:#000;font-family:"Atkinson Hyperlegible",Verdana,"DejaVu Sans",sans-serif}
+#app{height:100%;display:flex;flex-direction:column}
+.bar{display:flex;align-items:center;min-height:48px;border-bottom:3px solid #000;font-size:15px;padding:0 14px;gap:14px}
+.bar span{flex:1}
+button{font:inherit;font-weight:700;color:#000;background:#fff;border:3px solid #000;border-radius:14px;padding:10px 16px;font-size:18px}
+button.fill{background:#000;color:#fff}
+.bar button{border:0;padding:8px 6px;font-size:15px}
+.card{margin:14px;background:#000;color:#fff;border-radius:22px;padding:18px 20px;display:flex;gap:16px;align-items:center}
+.card svg{flex:none;width:78px;height:78px}
+.dist{font-size:62px;font-weight:700;line-height:1}
+.dist small{font-size:26px}
+.street{font-size:22px;font-weight:700;margin-top:4px;white-space:pre-line}
+.map{flex:1;margin:0 14px;border:3px solid #000;border-radius:18px;overflow:hidden;min-height:0}
+.map svg{width:100%;height:100%;display:block}
+.stats{margin:12px 14px 14px;border:3px solid #000;border-radius:18px;padding:12px 16px;display:flex;justify-content:space-between;font-weight:700}
+.stats b{display:block;font-size:30px}.stats i{font-style:normal;font-size:15px}
+.msg{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:0 28px;text-align:center}
+.msg h1{font-size:44px;margin:0}.msg p{font-size:22px;margin:0;line-height:1.35}
+.media{border-top:3px solid #000;padding:10px 14px;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row{display:flex;gap:10px}.row button{flex:1}
+</style></head>
+<body><div id="app"></div>
+<script>
+var code=(location.hash.match(/code=([^&]+)/)||[])[1]||"",app=document.getElementById("app"),shown="",skip="";
+var ICON={straight:0,right:90,slight_right:45,sharp_right:135,left:-90,slight_left:-45,sharp_left:-135,uturn_left:-180,uturn_right:180,exit_left:-30,exit_right:30};
+var TURNS={NO_TURN:["straight","Continue"],GO_STRAIGHT:["straight","Go straight"],TURN_RIGHT:["right","Turn right"],TURN_SHARP_RIGHT:["sharp_right","Sharp right"],TURN_SLIGHT_RIGHT:["slight_right","Bear right"],TURN_LEFT:["left","Turn left"],TURN_SHARP_LEFT:["sharp_left","Sharp left"],TURN_SLIGHT_LEFT:["slight_left","Bear left"],U_TURN_LEFT:["uturn_left","U-turn"],U_TURN_RIGHT:["uturn_right","U-turn"],ENTER_ROUND_ABOUT:["straight","Roundabout"],LEAVE_ROUND_ABOUT:["straight","Leave roundabout"],STAY_ON_ROUND_ABOUT:["straight","Stay on roundabout"],START_AT_THE_END_OF_STREET:["straight","Start"],REACHED_YOUR_DESTINATION:["finish","Arrive"],EXIT_HIGHWAY_TO_LEFT:["exit_left","Keep left"],EXIT_HIGHWAY_TO_RIGHT:["exit_right","Keep right"]};
+function esc(t){return String(t==null?"":t).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function arrow(icon){var a=ICON[icon]||0;return '<svg viewBox="0 0 100 100"><g transform="rotate('+a+' 50 50)"><path d="M50 92V40" stroke="#fff" stroke-width="13" fill="none"/><path d="M50 8L80 44H20Z" fill="#fff"/></g></svg>'}
+function split(t){var m=String(t||"").match(/^\s*([\d.,]+)\s*(.*?)\s*$/);return m?[m[1],m[2]]:[String(t||""),""]}
+function map(path){
+  var pts=(path&&path.points)||[];if(pts.length<2)return"";
+  var maxY=1,maxX=1;pts.forEach(function(p){maxY=Math.max(maxY,p[1]);maxX=Math.max(maxX,Math.abs(p[0]))});
+  var W=380,H=460,s=Math.min((H-90)/maxY,(W/2-24)/maxX,2),d=pts.map(function(p,i){return(i?"L":"M")+(W/2+p[0]*s).toFixed(1)+" "+(H-50-p[1]*s).toFixed(1)}).join("");
+  var t=path.turn?'<circle cx="'+(W/2+path.turn[0]*s)+'" cy="'+(H-50-path.turn[1]*s)+'" r="14" fill="#fff" stroke="#000" stroke-width="6"/>':"";
+  return '<div class="map"><svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="xMidYMax meet"><path d="'+d+'" fill="none" stroke="#000" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>'+t+'<path d="M'+W/2+' '+(H-62)+'l-17 34h34z" fill="#000" stroke="#fff" stroke-width="4"/></svg></div>'}
+function render(st,err){
+  var h="",now=new Date(),clock=("0"+now.getHours()).slice(-2)+":"+("0"+now.getMinutes()).slice(-2);
+  var bar='<div class="bar"><span>'+clock+'</span>'+(window.Android?'<button onclick="Android.close()">Close</button>':"")+'</div>';
+  if(err||!st){h=bar+'<div class="msg"><h1>No phone</h1><p>'+esc(err||"No data yet")+'</p></div>'}
+  else if(st.pending&&st.pending.id&&st.pending.id!==skip){
+    var p=st.pending,b="";(p.apps||[]).forEach(function(a,i){b+='<button class="'+(i?"":"fill")+'" onclick="cmd(\'place/'+esc(p.id)+'/'+esc(a.id)+'\')">'+esc(a.name)+'</button>'});
+    h=bar+'<div class="msg"><h1>Ride there?</h1><p><b>'+esc(p.name)+'</b><br>Shared from your phone</p><div class="row">'+b+'</div><button onclick="cmd(\'save/'+esc(p.id)+'\')">Save for later</button><button onclick="skip=\''+esc(p.id)+'\';poll()">Not now</button></div>'}
+  else if(st.status==="navigating"){
+    var t=TURNS[st.turn]||TURNS.NO_TURN,d=st.dist_to_turn_value?[st.dist_to_turn_value,st.dist_to_turn_unit||""]:split(st.dist_to_turn);
+    var ins=st.instruction||(st.next_street?t[1]+" onto\n"+st.next_street:t[1]);
+    var third=st.current_street?["On",st.current_street]:st.source_app?["Via",st.source_app]:["Done",Math.floor(st.completion_percent||0)+"%"];
+    h=bar+'<div class="card">'+arrow(t[0])+'<div><div class="dist">'+esc(d[0])+' <small>'+esc(d[1])+'</small></div><div class="street">'+esc(ins)+'</div></div></div>'+map(st.path)+(map(st.path)?"":'<div style="flex:1"></div>')
+      +'<div class="stats"><div><b>'+esc(st.dist_to_target)+'</b><i>To go</i></div><div><b>'+esc(st.eta)+'</b><i>Arrive</i></div><div><b>'+esc(third[1])+'</b><i>'+esc(third[0])+'</i></div></div>'}
+  else if(st.arrival){var a=st.arrival;h=bar+'<div class="msg"><h1>'+(a.arrived?"Arrived":"Ride ended")+'</h1><p>'+esc(a.km)+' km in '+esc(a.min)+' min · '+esc(a.kmh)+' km/h</p></div>'}
+  else h=bar+'<div class="msg"><h1>Ready</h1><p>Start navigation in CoMaps or Google Maps.</p></div>';
+  var m=st&&st.media&&st.media.available&&st.media.title?'<div class="media">'+esc(st.media.title)+(st.media.artist?" · "+esc(st.media.artist):"")+'</div>':"";
+  h+=m;if(h!==shown){app.innerHTML=h;shown=h}}
+function req(method,path,cb){var x=new XMLHttpRequest();x.open(method,path,true);if(code)x.setRequestHeader("X-RideLink-Code",code);x.timeout=5000;
+  x.onload=function(){try{cb(x.status===200?JSON.parse(x.responseText):null,x.status===401?"Pairing code needed: open this page from RideLink":x.status===200?null:"HTTP "+x.status)}catch(e){cb(null,"Unreadable answer")}};
+  x.onerror=x.ontimeout=function(){cb(null,"RideLink on the phone does not answer")};x.send(method==="POST"?"":null)}
+var last=null;
+function poll(){req("GET","/state",function(st,err){last=st;render(st,err)})}
+function cmd(a){req("POST","/"+a,function(st,err){render(st||last,err)})}
+setInterval(poll,2000);poll();
+</script></body></html>

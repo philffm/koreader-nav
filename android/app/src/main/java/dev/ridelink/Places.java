@@ -6,6 +6,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -84,6 +86,135 @@ final class Places {
         return null;
     }
 
+    // ---- Google Maps links: the coordinates are in where the short link leads ----
+
+    // Only Google's own addresses: "google.evil.com" must not pass, so the ending is spelled out.
+    private static final String GOOGLE_END = "google\\.(?:com|[a-z]{2}|co\\.[a-z]{2}|com\\.[a-z]{2})";
+    private static final Pattern GOOGLE_HOST = Pattern.compile("^https://(?:maps\\.app\\.goo\\.gl|goo\\.gl|(?:www\\.|maps\\.|consent\\.)?"
+            + GOOGLE_END + ")/.*");
+    private static final Pattern AT = Pattern.compile("@(-?\\d{1,2}\\.\\d+),(-?\\d{1,3}\\.\\d+)");
+    private static final Pattern BANG = Pattern.compile("!3d(-?\\d{1,2}\\.\\d+)!4d(-?\\d{1,3}\\.\\d+)");
+    private static final Pattern QUERY = Pattern.compile("[?&](?:q|ll|destination|daddr)=(-?\\d{1,2}\\.\\d+)(?:,|%2C)(-?\\d{1,3}\\.\\d+)");
+    private static final Pattern PLACE_NAME = Pattern.compile("/maps/place/([^/@?]+)");
+
+    /** A Google Maps link in shared text, or null. */
+    static String googleLink(String text) {
+        if (text == null) return null;
+        Matcher words = URL.matcher(text);
+        while (words.find()) {
+            if (GOOGLE_HOST.matcher(words.group()).matches()) return words.group();
+        }
+        return null;
+    }
+
+    /** Coordinates (and the name, if the address has one) written in a Google Maps address; null if none. */
+    static Place fromGoogleAddress(String address) {
+        String decoded = address;
+        try { decoded = URLDecoder.decode(address, "UTF-8"); } catch (Exception ignored) { }
+        double[] c = null;
+        for (Pattern pattern : new Pattern[]{BANG, AT, QUERY}) {
+            Matcher m = pattern.matcher(decoded);
+            if (!m.find()) m = pattern.matcher(address);
+            if (m.find()) {
+                double lat = Double.parseDouble(m.group(1)), lon = Double.parseDouble(m.group(2));
+                if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) { c = new double[]{lat, lon}; break; }
+            }
+        }
+        if (c == null) return null;
+        Matcher n = PLACE_NAME.matcher(address);
+        String name = "";
+        if (n.find()) {
+            try { name = URLDecoder.decode(n.group(1), "UTF-8"); } catch (Exception ignored) { }
+        }
+        return new Place(name, c[0], c[1]);
+    }
+
+    // Where a page itself says the place is: the preview picture's centre, a "ll" parameter.
+    private static final Pattern PAGE_CENTER = Pattern.compile("center=(-?\\d{1,2}\\.\\d+)(?:%2C|,)(-?\\d{1,3}\\.\\d+)");
+    private static final String BROWSER = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36";
+
+    /** A place from the text of a Google Maps page, or null. */
+    static Place fromPage(String html) {
+        for (Pattern pattern : new Pattern[]{PAGE_CENTER, BANG, AT, QUERY}) {
+            Matcher m = pattern.matcher(html);
+            if (m.find()) {
+                double lat = Double.parseDouble(m.group(1)), lon = Double.parseDouble(m.group(2));
+                if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return new Place("", lat, lon);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Follow a Google Maps short link (a few redirects, Google addresses only) to the
+     * coordinates it ends at: in the address, or in the page it ends on. Blocks on the
+     * network: not for the main thread. Logs each step with the server's name only.
+     */
+    static Place resolveGoogle(String link) {
+        String next = link;
+        for (int hop = 0; hop < 6 && next != null; hop++) {
+            Place found = fromGoogleAddress(next);
+            if (found != null) {
+                android.util.Log.i("RideLink", "Share: coordinates in the address at step " + hop);
+                return found;
+            }
+            if (!GOOGLE_HOST.matcher(next).matches()) {
+                android.util.Log.i("RideLink", "Share: step " + hop + " leaves Google, stopped");
+                return null; // never follow a redirect off Google
+            }
+            HttpURLConnection con = null;
+            try {
+                con = (HttpURLConnection) new URL(next).openConnection();
+                con.setInstanceFollowRedirects(false);
+                con.setConnectTimeout(6000);
+                con.setReadTimeout(8000);
+                con.setRequestProperty("User-Agent", BROWSER);
+                con.setRequestProperty("Accept-Language", "en");
+                int code = con.getResponseCode();
+                String location = con.getHeaderField("Location");
+                android.util.Log.i("RideLink", "Share: step " + hop + " " + new URL(next).getHost() + " -> " + code
+                        + (location != null ? " redirect to " + new URL(new URL(next), location).getHost() : ""));
+                if (code / 100 == 3 && location != null) {
+                    next = location.startsWith("/") ? new URL(new URL(next), location).toString() : location;
+                    continue;
+                }
+                if (code == 200) {
+                    StringBuilder body = new StringBuilder();
+                    try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(con.getInputStream(), "UTF-8"))) {
+                        char[] buf = new char[8192];
+                        int n;
+                        while ((n = in.read(buf)) > 0 && body.length() < 3_000_000) body.append(buf, 0, n);
+                    }
+                    String text = body.toString();
+                    Place page = fromPage(text);
+                    android.util.Log.i("RideLink", "Share: page of " + text.length() + " characters, place "
+                            + (page != null ? "found" : "not found") + "; has center= " + text.contains("center=")
+                            + ", staticmap " + text.contains("staticmap") + ", !3d " + text.contains("!3d")
+                            + ", /@ " + text.contains("/@") + ", og:image " + text.contains("og:image")
+                            + ", APP_INITIALIZATION_STATE " + text.contains("APP_INITIALIZATION_STATE"));
+                    // The address this ended on, with letters and digits masked: only its shape.
+                    android.util.Log.i("RideLink", "Share: ended on " + new URL(next).getPath().replaceAll("[A-Za-z]", "a")
+                            .replaceAll("[0-9]", "9").replaceAll("a+", "a").replaceAll("9+", "9")
+                            + (new URL(next).getQuery() != null ? "?q" : ""));
+                    if (page != null) return page;
+                    Matcher n = PLACE_NAME.matcher(next);
+                    if (n.find()) {
+                        try { return new Place(URLDecoder.decode(n.group(1).replace('+', ' '), "UTF-8"), Double.NaN, Double.NaN); }
+                        catch (Exception ignored) { }
+                    }
+                    return null;
+                }
+                return null;
+            } catch (Exception e) {
+                android.util.Log.w("RideLink", "Share: " + e.getClass().getSimpleName());
+                return null;
+            } finally {
+                if (con != null) con.disconnect();
+            }
+        }
+        return null;
+    }
+
     /** CoMaps/Organic Maps short link: zoom char, 9 chars of interleaved lat/lon bits, then /Name. */
     static Place decodeGe0(String s) {
         if (s.length() < 10) return null;
@@ -116,5 +247,19 @@ final class Places {
             name = b.toString().trim();
         }
         return new Place(name, latD, lonD);
+    }
+
+    /** First match for a written address from OpenStreetMap's Nominatim, or null. Blocks on the network. */
+    static Place geocode(String query) {
+        try {
+            String url = "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + java.net.URLEncoder.encode(query, "UTF-8");
+            org.json.JSONArray hits = new org.json.JSONArray(Extras.fetch(url));
+            if (hits.length() == 0) return null;
+            org.json.JSONObject hit = hits.getJSONObject(0);
+            return new Place("", hit.getDouble("lat"), hit.getDouble("lon"));
+        } catch (Exception e) {
+            android.util.Log.w("RideLink", "Share: address lookup failed, " + e.getClass().getSimpleName());
+            return null;
+        }
     }
 }

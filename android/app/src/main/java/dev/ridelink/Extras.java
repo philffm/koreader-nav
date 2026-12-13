@@ -133,11 +133,55 @@ final class Extras {
         return routeTo(c, p.lat, p.lon, p.name);
     }
 
-    /** Start a cycling route in CoMaps from here. */
+    private static final String GOOGLE_MAPS = "com.google.android.apps.maps";
+
+    /** The app whose directions are on the e-reader right now (its package), "" if none. */
+    static volatile String navSource = "";
+
+    /** Start cycling directions to a spot in Google Maps: its own link, from where the rider is. */
+    private static boolean googleRoute(Context c, double lat, double lon) {
+        if (c.getPackageManager().getLaunchIntentForPackage(GOOGLE_MAPS) == null) return false;
+        Intent i = new Intent(Intent.ACTION_VIEW,
+                Uri.parse(String.format(Locale.ROOT, "google.navigation:q=%.6f,%.6f&mode=b", lat, lon)))
+                .setPackage(GOOGLE_MAPS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            c.startActivity(i);
+            Log.i(TAG, "Google Maps: asked for directions");
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not open Google Maps: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /** Start a cycling route from here, in the app that is guiding now, else CoMaps, else Google Maps. */
     static boolean routeTo(Context c, double lat, double lon, String name) {
+        return routeTo(c, lat, lon, name, "");
+    }
+
+    /** The apps a destination can be sent to: {id, name}, the one guiding now first. */
+    static List<String[]> routeApps(Context c) {
+        List<String[]> apps = new java.util.ArrayList<>();
+        boolean comaps = NavReader.findComaps(c) != null;
+        boolean google = c.getPackageManager().getLaunchIntentForPackage(GOOGLE_MAPS) != null;
+        if (comaps) apps.add(new String[]{"comaps", "CoMaps"});
+        if (google) apps.add(new String[]{"google", "Google Maps"});
+        if (google && navSource.startsWith(GOOGLE_MAPS) && apps.size() > 1) java.util.Collections.reverse(apps);
+        return apps;
+    }
+
+    /** As above, in the app the rider picked: "comaps", "google", or "" for the one guiding now. */
+    static boolean routeTo(Context c, double lat, double lon, String name, String app) {
+        if (!canOpenApps(c)) {
+            Log.w(TAG, "No route: may not open apps");
+            return false;
+        }
         String pkg = NavReader.findComaps(c);
+        if (app.equals("google") || (!app.equals("comaps") && navSource.startsWith(GOOGLE_MAPS)) || (pkg == null && c.getPackageManager().getLaunchIntentForPackage(GOOGLE_MAPS) != null)) {
+            return googleRoute(c, lat, lon);
+        }
         Location here = lastLocation(c);
-        if (pkg == null || here == null || !canOpenApps(c)) {
+        if (pkg == null || here == null) {
             Log.w(TAG, "No route: CoMaps " + (pkg != null) + ", location " + (here != null) + ", may open apps " + canOpenApps(c));
             return false;
         }

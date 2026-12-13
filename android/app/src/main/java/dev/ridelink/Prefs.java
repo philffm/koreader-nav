@@ -44,6 +44,8 @@ final class Prefs {
 
     /** Off by default: on the rider's own hotspot nobody else is on the network. */
     /** A "Strava ▶" button on the e-reader that starts a ride recording. Off unless asked for. */
+    static boolean placeLookup(Context c) { return p(c).getBoolean("place_lookup", false); }
+    static void setPlaceLookup(Context c, boolean on) { p(c).edit().putBoolean("place_lookup", on).apply(); }
     static boolean stravaStart(Context c) { return p(c).getBoolean("strava_start", false); }
     static void setStravaStart(Context c, boolean on) { p(c).edit().putBoolean("strava_start", on).apply(); }
 

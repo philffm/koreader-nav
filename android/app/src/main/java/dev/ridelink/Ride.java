@@ -142,8 +142,11 @@ final class Ride {
         if (navigating) readRoute(state, now);
         frame = null;
         if (navigating && Prefs.displays(context, "map")) {
-            Location at = fix != null && now - fix.getTime() < 5 * 60_000 ? fix : Extras.lastLocation(context);
-            if (at != null) path(state, at, now);
+            // A fix from the last half minute; else CoMaps' own distance left tells where we are
+            // (an app started in the background gets no GPS from Android).
+            Location at = fix != null && now - fix.getTime() < 30_000 ? fix : Extras.lastLocation(context);
+            if (at != null && now - at.getTime() > 30_000) at = null;
+            path(state, at, now);
         }
         // Not every CoMaps build says where the route ends; the end of its line does.
         boolean guessed = navigating && !state.has("dest_lat") && route.size() > 1;
@@ -155,6 +158,15 @@ final class Ride {
         // Standing still gives no new fixes, but the place we're at is still right.
         Location spot = fix != null && now - fix.getTime() < 5 * 60_000 ? fix : Extras.lastLocation(context);
         if ((auto || wanted) && spot != null) pois(state, spot, now, auto);
+        Places.Place waiting = Pending.get();
+        if (waiting != null) {
+            String id = placeId("pending" + Pending.stamp(), new double[]{waiting.lat, waiting.lon});
+            String label = waiting.name.isEmpty() ? "Shared place" : waiting.name;
+            placeNames.put(id, label);
+            JSONArray apps = new JSONArray();
+            for (String[] a : Extras.routeApps(context)) apps.put(new JSONObject().put("id", a[0]).put("name", a[1]));
+            state.put("pending", new JSONObject().put("id", id).put("name", label).put("apps", apps));
+        }
         if (auto && Prefs.show(context, "dock")) docks(state, now);
         else if (navigating) dockLog("switched off in the Display tab");
         if (guessed) { // only used here: coordinates are not served
@@ -232,10 +244,12 @@ final class Ride {
         }
     }
 
+    private boolean blind;
+
     private void path(JSONObject state, Location at, long now) throws JSONException {
         if (route.size() < 2) return;
         // Where along the route we are.
-        double lat = at.getLatitude(), lon = at.getLongitude(), off = Double.MAX_VALUE, here = 0, along = 0;
+        double lat = at == null ? 0 : at.getLatitude(), lon = at == null ? 0 : at.getLongitude(), off = Double.MAX_VALUE, here = 0, along = 0;
         double[] lengths = new double[route.size() - 1];
         for (int i = 0; i < lengths.length; i++) {
             double[] a = route.get(i), b = route.get(i + 1);
@@ -246,6 +260,15 @@ final class Ride {
             double d = Math.hypot(px - u * bx, py - u * by) * 111_320;
             if (d < off) { off = d; here = along + u * lengths[i]; }
             along += lengths[i];
+        }
+        if (at == null) { // no usable position: along the route as far as CoMaps says is left
+            double left = metresIn(state.optString("dist_to_target"));
+            if (left < 0 || left > along + 200) return;
+            here = Math.max(0, along - left);
+            off = 0;
+            if (!blind) { blind = true; Log.i(TAG, "Route preview from distance left: no GPS position"); }
+        } else if (blind) {
+            blind = false;
         }
         boolean away = off > OFF_PATH_M;
         if (away != offPath) {
@@ -596,6 +619,7 @@ final class Ride {
     // Opaque ids: the e-reader can ask for a place without ever being told where it is.
     private final Map<String, String> placeIds = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, Object[]> placeTargets = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, String> placeNames = new java.util.concurrent.ConcurrentHashMap<>();
 
     private String placeId(String kind, double[] t) {
         String key = kind + "," + t[0] + "," + t[1];
@@ -608,14 +632,30 @@ final class Ride {
         return id;
     }
 
-    boolean routeToPlace(String id) {
+    /** Keep the shared destination as a saved place, to ride to later. */
+    boolean savePending(String id) {
+        Object[] target = placeTargets.get(id);
+        Places.Place waiting = Pending.get();
+        if (target == null || waiting == null || !((String) target[0]).startsWith("pending")) return false;
+        List<Places.Place> list = new ArrayList<>(Places.load(context));
+        if (list.size() >= Places.MAX) return false;
+        list.add(new Places.Place(waiting.name.isEmpty() ? "Shared place" : waiting.name, waiting.lat, waiting.lon));
+        Places.save(context, list);
+        Pending.clear();
+        return true;
+    }
+
+    boolean routeToPlace(String id, String app) {
         Object[] target = placeTargets.get(id);
         if (target == null) return false;
         String kind = (String) target[0];
         double[] t = (double[]) target[1];
-        String name = kind.equals("toilets") ? "Toilets" : kind.equals("cafe") ? "Café"
+        String name = placeNames.containsKey(id) ? placeNames.get(id)
+                : kind.equals("toilets") ? "Toilets" : kind.equals("cafe") ? "Café"
                 : Character.toUpperCase(kind.charAt(0)) + kind.substring(1);
-        return Extras.routeTo(context, t[0], t[1], name);
+        boolean started = Extras.routeTo(context, t[0], t[1], name, app);
+        if (started && kind.startsWith("pending")) Pending.clear();
+        return started;
     }
 
     /** Navigate to one of the stations the e-reader was shown. */
