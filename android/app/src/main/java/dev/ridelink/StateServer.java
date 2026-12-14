@@ -26,6 +26,8 @@ final class StateServer {
         /** The pairing code a request has to carry, or null if none is needed. */
         String code();
         String json();
+        /** Like json(), with the streets around for readers that draw a map. */
+        String json(boolean map);
         /** Number of the state json() would return now; it changes whenever the content does. */
         long seq();
         /** The e-paper web page (static: no ride data in it), or null. */
@@ -128,9 +130,10 @@ final class StateServer {
                 respond(out, "401 Unauthorized", "text/plain; charset=utf-8", "Pairing code needed\n");
             } else if ("GET".equals(parts[0]) && "/state".equals(path)) {
                 lastClient = c.getInetAddress().getHostAddress();
-                String body = source.json();
+                boolean map = ("&" + query + "&").contains("&map=1&");
+                String body = map ? source.json(true) : source.json();
                 long now = source.seq();
-                if (query.equals("since=" + now)) body = "{\"v\":1,\"same\":true,\"seq\":" + now + "}";
+                if (("&" + query + "&").contains("&since=" + now + "&")) body = "{\"v\":1,\"same\":true,\"seq\":" + now + "}";
                 respond(out, "200 OK", "application/json; charset=utf-8", body);
             } else if ("GET".equals(parts[0]) && "/turn.png".equals(path) && (png = source.turnPng()) != null) {
                 respond(out, "200 OK", "image/png", png);

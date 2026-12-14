@@ -43,7 +43,7 @@ while :; do
     done < $T/request
   fi
   status=000
-  [ -n "$host" ] && status=$(curl -s -m 3 -H "X-RideLink-Code: $code" -o $T/new -w '%{http_code}' "http://$host/state${seq:+?since=$seq}")
+  [ -n "$host" ] && status=$(curl -s -m 3 -H "X-RideLink-Code: $code" -o $T/new -w '%{http_code}' "http://$host/state?map=1${seq:+&since=$seq}")
   now=$(date +%s)
   if [ "$status" = 200 ]; then
     last=$now

@@ -484,4 +484,19 @@ do
     check("sleep header", h[#h].text, "Sleep on")
 end
 
+-- The street map for readers that only draw lines.
+do
+    local path = NavState.pathModel({ points = { { 0, -40 }, { 0, 100 }, { 100, 200 } }, turn = { 0, 100 },
+        streets = { { major = true, p = { { -2000, 50 }, { 2000, 50 } } }, { p = { { -50, -50 }, { -50, 300 } } } } })
+    local map = NavState.mapLines(path, 400, 300, 0.5)
+    check("map you", map.you[1] .. "," .. map.you[2], "200,234")
+    check("map route pieces", #map.route, 1)
+    check("map route first x", map.route[1].points[1], 200)
+    check("map turn", map.turn[1] .. "," .. map.turn[2], "200,184")
+    check("map streets", #map.streets, 2)
+    check("map street clipped to the box", map.streets[1].points[1] .. "," .. map.streets[1].points[3], "0,400")
+    check("map budget keeps the route", #NavState.mapLines(path, 400, 300, 0.5, 3).streets, 0)
+    check("map without a path", NavState.mapLines(nil, 400, 300, 0.5), nil)
+end
+
 if failures == 0 then print("navstate: all checks passed") else os.exit(1) end

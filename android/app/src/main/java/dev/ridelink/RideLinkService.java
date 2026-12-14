@@ -36,6 +36,7 @@ public class RideLinkService extends Service {
     private static final long IDLE_STOP_MS = 10 * 60_000;
 
     static volatile boolean running;
+    private static volatile String latestMapJson;
     private static volatile String latestJson = "{\"v\":1,\"status\":\"starting\"}";
 
     private HandlerThread worker;
@@ -118,6 +119,10 @@ public class RideLinkService extends Service {
             @Override public String json() {
                 lastRequestAt = readerSeenAt = System.currentTimeMillis();
                 return latest();
+            }
+            @Override public String json(boolean map) {
+                String body = json();
+                return map && latestMapJson != null ? latestMapJson : body;
             }
             @Override public byte[] turnPng() { return NotificationNav.turnPng(); }
             @Override public String command(String path) {
@@ -270,6 +275,16 @@ public class RideLinkService extends Service {
         }
         try { state.put("seq", seq); } catch (JSONException ignored) { }
         latestJson = state.toString();
+        latestMapJson = null;
+        try {
+            org.json.JSONArray streets = ride == null ? null : ride.streetsOut();
+            JSONObject path = state.optJSONObject("path");
+            if (streets != null && streets.length() > 0 && path != null) {
+                path.put("streets", streets);
+                latestMapJson = state.toString();
+                path.remove("streets");
+            }
+        } catch (JSONException ignored) { }
 
         // Nobody navigating and no e-reader asking for a while: stop to save battery.
         // The next CoMaps route starts RideLink again (auto start).

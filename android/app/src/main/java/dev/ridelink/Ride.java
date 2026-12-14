@@ -246,8 +246,13 @@ final class Ride {
     }
 
     private boolean blind;
+    private volatile JSONArray streetsOut;
+
+    /** The streets around, in the frame of the current route preview (null without one). */
+    JSONArray streetsOut() { return streetsOut; }
 
     private void path(JSONObject state, Location at, long now) throws JSONException {
+        streetsOut = null;
         if (route.size() < 2) return;
         // Where along the route we are.
         double lat = at == null ? 0 : at.getLatitude(), lon = at == null ? 0 : at.getLongitude(), off = Double.MAX_VALUE, here = 0, along = 0;
@@ -301,8 +306,43 @@ final class Ride {
             double[] p = pointAt(lengths, here + turn);
             out.put("turn", f.point(p[0], p[1]));
         }
+        if (at != null) Streets.want(at.getLatitude(), at.getLongitude());
+        streetsOut = streets(f); // only for readers that ask for the map: see RideLinkService
         state.put("path", out);
         frame = f;
+    }
+
+    private static final double MAP_M = 700, MAP_GAP_M = 15;
+    private static final int MAP_WAYS = 140, MAP_POINTS = 1400;
+
+    /** The streets around, in the same metres right/ahead as the route: main streets first, thinned out. */
+    private JSONArray streets(Frame f) throws JSONException {
+        JSONArray out = new JSONArray();
+        int points = 0, count = 0;
+        for (int pass = 0; pass < 2; pass++) {
+            for (Streets.Way w : Streets.ways()) {
+                if (w.major != (pass == 0) || count >= MAP_WAYS || points >= MAP_POINTS) continue;
+                JSONArray line = new JSONArray();
+                double lastX = 1e9, lastY = 1e9;
+                int n = w.pts.length / 2;
+                boolean near = false;
+                for (int i = 0; i < n; i++) {
+                    JSONArray p = f.point(w.pts[2 * i], w.pts[2 * i + 1]);
+                    double x = p.getDouble(0), y = p.getDouble(1);
+                    if (Math.abs(x) > 2 * MAP_M || Math.abs(y) > 2 * MAP_M) continue;
+                    if (Math.abs(x) < MAP_M && Math.abs(y) < MAP_M) near = true;
+                    if (i != n - 1 && Math.hypot(x - lastX, y - lastY) < MAP_GAP_M) continue;
+                    line.put(p);
+                    lastX = x;
+                    lastY = y;
+                }
+                if (!near || line.length() < 2) continue;
+                out.put(new JSONObject().put("major", w.major).put("p", line));
+                points += line.length();
+                count++;
+            }
+        }
+        return out;
     }
 
     private double[] pointAt(double[] lengths, double metres) {

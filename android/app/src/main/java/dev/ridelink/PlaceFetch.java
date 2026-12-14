@@ -83,7 +83,7 @@ final class PlaceFetch {
         return byKind;
     }
 
-    private static JSONArray overpass(String query) throws Exception {
+    static JSONArray overpass(String query) throws Exception {
         Exception failure = null;
         for (int i = 0; i < OVERPASS.length; i++) {
             int n = (server + i) % OVERPASS.length;

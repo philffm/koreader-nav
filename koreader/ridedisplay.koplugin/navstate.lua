@@ -388,7 +388,78 @@ function NavState.pathModel(path, pois)
                 id = tonumber(poi.id) and string.format("%.0f", tonumber(poi.id)) or nil }
         end
     end
-    return { points = points, turn = xy(path.turn), places = places }
+    local streets = {}
+    for _, st in ipairs(type(path.streets) == "table" and path.streets or {}) do
+        local pts = {}
+        for _, p in ipairs(type(st) == "table" and type(st.p) == "table" and st.p or {}) do pts[#pts + 1] = xy(p) end
+        if #pts >= 2 then streets[#streets + 1] = { major = st.major == true, points = pts } end
+    end
+    return { points = points, turn = xy(path.turn), places = places, streets = streets }
+end
+
+-- Clip the segment a-b to the box 0..w x 0..h (Liang-Barsky); returns x0, y0, x1, y1 or nil.
+local function clipSegment(ax, ay, bx, by, w, h)
+    local t0, t1, dx, dy = 0, 1, bx - ax, by - ay
+    for _, e in ipairs({ { -dx, ax }, { dx, w - ax }, { -dy, ay }, { dy, h - ay } }) do
+        local p, q = e[1], e[2]
+        if p == 0 then
+            if q < 0 then return nil end
+        else
+            local r = q / p
+            if p < 0 then if r > t1 then return nil end if r > t0 then t0 = r end
+            else if r < t0 then return nil end if r < t1 then t1 = r end end
+        end
+    end
+    return ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy
+end
+
+--- The route and the streets around it as polylines in pixels, for a reader that only draws lines.
+-- The rider is at (w / 2, h * 0.78), up is ahead, `scale` is pixels per metre. Lines are cut to the box
+-- and each is { major, points = { x, y, x, y, ... } } (whole pixels); the route comes first, as `route`.
+-- @param path  NavState.pathModel's result
+function NavState.mapLines(path, w, h, scale, max_points)
+    if type(path) ~= "table" or not path.points then return nil end
+    local cx, cy, budget = w / 2, h * 0.78, max_points or 450
+    local function project(points, major)
+        local out, cur = {}, nil
+        for i = 1, #points - 1 do
+            local a, b = points[i], points[i + 1]
+            local x0, y0, x1, y1 = clipSegment(cx + a[1] * scale, cy - a[2] * scale, cx + b[1] * scale, cy - b[2] * scale, w, h)
+            if x0 then
+                x0, y0, x1, y1 = math.floor(x0 + 0.5), math.floor(y0 + 0.5), math.floor(x1 + 0.5), math.floor(y1 + 0.5)
+                if cur and cur[#cur - 1] == x0 and cur[#cur] == y0 then
+                    cur[#cur + 1], cur[#cur + 2] = x1, y1
+                else
+                    cur = { x0, y0, x1, y1 }
+                    out[#out + 1] = { major = major, points = cur }
+                end
+            else
+                cur = nil
+            end
+        end
+        return out
+    end
+    local route = project(path.points, true)
+    local lines, used = {}, 0
+    for _, r in ipairs(route) do used = used + #r.points / 2 end
+    -- Main streets first, so what is left out is the small stuff.
+    for _, major in ipairs({ true, false }) do
+        for _, st in ipairs(path.streets or {}) do
+            if st.major == major then
+                for _, l in ipairs(project(st.points, major)) do
+                    if used + #l.points / 2 > budget then break end
+                    used = used + #l.points / 2
+                    lines[#lines + 1] = l
+                end
+            end
+        end
+    end
+    local turn
+    if path.turn then
+        local x, y = cx + path.turn[1] * scale, cy - path.turn[2] * scale
+        if x >= 0 and x <= w and y >= 0 and y <= h then turn = { math.floor(x + 0.5), math.floor(y + 0.5) } end
+    end
+    return { route = route, streets = lines, turn = turn, you = { math.floor(cx), math.floor(cy) } }
 end
 
 --- The third cell while Strava records. Its notification title reads like
