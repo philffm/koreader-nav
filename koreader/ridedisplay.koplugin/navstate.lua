@@ -168,6 +168,13 @@ local function percent(label, value, charging)
 end
 
 --- What to say after a tap, when the screen alone doesn't show that it worked.
+--- Why the phone could not start a route, in its own words when it said.
+function NavState.routeFail(model)
+    local why = model and model.route_problem
+    if why and why ~= "" then return "The phone couldn't start the route: " .. why .. "." end
+    return "The phone couldn't start the route. Check Velin's permissions."
+end
+
 function NavState.feedback(action, ok, model)
     local route = action:match("^route/(%d+)$")
     if action == "assistant" then
@@ -176,7 +183,7 @@ function NavState.feedback(action, ok, model)
     elseif route then
         local name = model and model.places and model.places[tonumber(route) + 1] or "your place"
         return ok and ("Opening the route to " .. name .. " on your phone.")
-            or "The phone couldn't start the route. Check Velin's permissions."
+            or NavState.routeFail(model)
     end
     local dock = action:match("^dock/(.+)$")
     if dock then
@@ -184,11 +191,11 @@ function NavState.feedback(action, ok, model)
             if row.id == dock and ok then return "Opening the route to " .. row.name .. " on your phone." end
         end
         return ok and "Opening the route on your phone."
-            or "The phone couldn't start the route. Check Velin's permissions."
+            or NavState.routeFail(model)
     end
     if action:match("^place/") then
         return ok and "Opening the route on your phone."
-            or "The phone couldn't start the route. Check Velin's permissions."
+            or NavState.routeFail(model)
     end
     if action == "sos/start" then
         return not ok and "Could not reach the phone, so no alert was sent. Call the emergency number yourself." or nil
@@ -203,7 +210,7 @@ function NavState.feedback(action, ok, model)
     end
     if action:match("^bike/go/") then
         return ok and "Opening the route on your phone."
-            or "The phone couldn't start the route. Check Velin's permissions."
+            or NavState.routeFail(model)
     end
     if action == "strava" then
         return ok and "Starting a Strava recording on your phone."
@@ -554,6 +561,7 @@ function NavState.model(state, err, ctx)
     if type(state) == "table" and state.focus == true then header[#header + 1] = { text = "Focus" } end
     -- A cheer takes the header's words for a few seconds.
     if ctx.cheer then header = { { text = ctx.cheer, low = true } } end
+    if type(state) == "table" and str(state.route_problem) ~= "" then model.route_problem = str(state.route_problem) end
     model.header = header
     -- The emergency button: its ring in the header, and its screens over everything else.
     local sos = type(state) == "table" and type(state.sos) == "table" and state.sos or nil

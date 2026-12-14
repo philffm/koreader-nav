@@ -170,11 +170,21 @@ final class Extras {
         return apps;
     }
 
+    /** Why the last route could not start, for the reader to say; cleared by the next success. */
+    static volatile String routeProblem = "";
+    static volatile long routeProblemAt;
+
+    private static boolean routeFailed(String why) {
+        routeProblem = why;
+        routeProblemAt = System.currentTimeMillis();
+        return false;
+    }
+
     /** As above, in the app the rider picked: "comaps", "google", or "" for the one guiding now. */
     static boolean routeTo(Context c, double lat, double lon, String name, String app) {
         if (!canOpenApps(c)) {
             Log.w(TAG, "No route: may not open apps");
-            return false;
+            return routeFailed("allow Display over other apps for Velin");
         }
         String pkg = NavReader.findComaps(c);
         if (app.equals("google") || (!app.equals("comaps") && navSource.startsWith(GOOGLE_MAPS)) || (pkg == null && c.getPackageManager().getLaunchIntentForPackage(GOOGLE_MAPS) != null)) {
@@ -183,7 +193,7 @@ final class Extras {
         Location here = lastLocation(c);
         if (pkg == null || here == null) {
             Log.w(TAG, "No route: CoMaps " + (pkg != null) + ", location " + (here != null) + ", may open apps " + canOpenApps(c));
-            return false;
+            return routeFailed(pkg == null ? "CoMaps is not installed" : "the phone has no location yet; open CoMaps once");
         }
         Uri uri = Uri.parse(String.format(Locale.ROOT,
                 "cm://route?sll=%.6f,%.6f&saddr=%s&dll=%.6f,%.6f&daddr=%s&type=bicycle",
@@ -191,10 +201,11 @@ final class Extras {
         Intent i = new Intent(Intent.ACTION_VIEW, uri).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             c.startActivity(i);
+            routeProblem = "";
             return true;
         } catch (RuntimeException e) {
             Log.w(TAG, "Could not open CoMaps: " + e.getMessage());
-            return false;
+            return routeFailed("CoMaps would not open");
         }
     }
 

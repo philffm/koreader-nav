@@ -242,6 +242,9 @@ public class RideLinkService extends Service {
             state.put("places", Places.names(this));
             state.put("can_open_apps", Extras.canOpenApps(this));
             state.put("sos", Sos.state(this));
+            if (!Extras.routeProblem.isEmpty() && System.currentTimeMillis() - Extras.routeProblemAt < 60_000) {
+                state.put("route_problem", Extras.routeProblem);
+            }
             if (ride != null) ride.update(state, navigating);
             if (Prefs.appScreen(this) && Extras.canOpenApps(this)) state.put("apps", Apps.state(this));
 
