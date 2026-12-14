@@ -36,7 +36,7 @@ while :; do
     mv "$D/request" $T/request
     while read -r cmd; do
       case $cmd in
-        ''|*[!a-z0-9/_-]*) ;;
+        ''|*[!A-Za-z0-9/_.-]*) ;;
         skip/*) skip=${cmd#skip/}; seq= ;;
         *) [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/$cmd"; seq= ;;
       esac

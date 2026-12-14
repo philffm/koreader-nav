@@ -73,6 +73,7 @@ local function put(...)
   io.write(table.concat(out, "|"), "\n")
 end
 
+local s_state
 local model
 if mode == "error" then
   model = NavState.model(nil, arg[2], {})
@@ -82,6 +83,7 @@ else
   f:close()
   local ok, state = pcall(value)
   if not ok or type(state) ~= "table" then state = nil end
+  s_state = state
   local age, skip = tonumber(arg[3] or ""), arg[4]
   local ctx = { now = os.time(), pending_skip = skip ~= "" and skip or nil }
   model = NavState.model(state, not state and "Velin sent data this can't read" or nil, ctx)
@@ -103,6 +105,19 @@ else
   put("title", model.title)
   for line in tostring(model.detail or ""):gmatch("[^\n]+") do put("detail", line) end
   for _, name in ipairs(model.places or {}) do put("place", name) end
+  -- My bike: the chip, the nearest stations and the picker (the app opens the picker itself)
+  local b = model.bike
+  if b and not model.confirm then
+    put("bike", b.chip, b.note or "")
+    for _, ap in ipairs(b.apps or {}) do put("bapp", ap.id, ap.name) end
+    for i, st in ipairs(b.near or {}) do if i <= 4 then put("bnear", st.id, st.text) end end
+    local state = s_state
+    local pk = state and type(state.bike) == "table" and NavState.bikePick(state.bike)
+    if pk then
+      put("pick", pk.kind, pk.shared_here and "1" or "0", pk.city, pk.remember and "1" or "0")
+      for _, t in ipairs(pk.types) do put("ptype", t.id, t.name, t.on and "1" or "0") end
+    end
+  end
 end
 local m = model.media
 if m then put("media", m.controls and "1" or "0", m.playing and "1" or "0", m.skip and "1" or "0", m.text) end

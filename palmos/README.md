@@ -19,8 +19,10 @@ this repository alone. The finished app is `Ride.prc`, one of the apps in kindle
 **State of this variant**
 - The files here are a copy of what kindle-palmos 0.45 ships, with the names changed from RideLink to Velin.
   kindle-palmos still builds from its own copy until you run `tools/sync-palmos.sh` there.
-- The app was written for the state before "My bike" and the settings pages. It ignores what it does not know;
-  it does not draw the bike chip. Not tried on a device since the rename.
+- **My bike** is in: the chip on the Ready screen, the picker (my bike / shared, the six types, remember for the
+  city) and the nearest stations with one Walk button per installed map app. The helper's output was run on a
+  sample state; the C was only syntax-checked against stub headers, not built or run on a Kindle.
+- Not in yet: the settings pages (Setup stays), the route line, SOS, finding the phone, the app screen.
 - Settings (phone address, pairing code) are read from KOReader's if it is installed on the same Kindle, or
   typed in the app under Setup.
 

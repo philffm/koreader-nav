@@ -11,7 +11,7 @@
 #define MAXPL 6
 
 enum { B_PLAY = 1, B_PREV, B_NEXT, B_VOLDOWN, B_VOLUP, B_ANSWER, B_DECLINE, B_REPLY, B_DISMISS, B_YES, B_NO,
-  B_SETUP, B_STRAVA, B_PLACE = 100 };
+  B_SETUP, B_STRAVA, B_BIKE, B_OWN, B_SHARED, B_REMEMBER, B_DONE, B_PLACE = 100, B_TYPE = 200, B_GO = 300 };
 
 static UInt16 vol;
 static char raw[MAXL], shown[MAXL], buf[MAXL];
@@ -23,6 +23,12 @@ static const char *head[4], *detail[4], *instr[3], *cellL[4], *cellV[4], *cellA[
 static UInt16 nhead, ndetail, ninstr, ncell, nplace, nnote;
 static const char *media[4], *call[3], *msg[3], *confirm[4];
 static Boolean hasMedia, hasCall, hasMsg, hasConfirm;
+// My bike: the chip, the nearest stations (with the map apps that can walk there) and the picker
+#define MAXST 3
+#define MAXAPP 3
+static const char *bikeChip, *bikeNote, *bapp[MAXAPP][2], *bnear[MAXST][2], *pick[4], *ptype[6][3];
+static UInt16 nbapp, nbnear, nptype;
+static Boolean hasBike, hasPick, pickOpen;
 
 static UInt32 readFile(const char *path, char *to, UInt32 max) {
   FileRef f;
@@ -53,6 +59,7 @@ static void parse(void) {
   mode_ = "message"; title = "Connecting..."; icon = dist = unit = banner = stale = progress = "";
   nhead = ndetail = ninstr = ncell = nplace = nnote = 0;
   hasMedia = hasCall = hasMsg = hasConfirm = false;
+  hasBike = hasPick = false; nbapp = nbnear = nptype = 0; bikeChip = bikeNote = "";
   if (noHelper) {   // Shelf brings only this app; ride.sh comes with the system update
     title = "Needs the system update 0.40";
     detail[ndetail++] = "System > Software, then start";
@@ -81,8 +88,14 @@ static void parse(void) {
     else if (!StrCompare(k, "media")) { UInt16 i; for (i = 0; i < 4; i++) media[i] = field(&line); hasMedia = true; }
     else if (!StrCompare(k, "call")) { UInt16 i; for (i = 0; i < 3; i++) call[i] = field(&line); hasCall = true; }
     else if (!StrCompare(k, "msg")) { UInt16 i; for (i = 0; i < 3; i++) msg[i] = field(&line); hasMsg = true; }
+    else if (!StrCompare(k, "bike")) { bikeChip = field(&line); bikeNote = field(&line); hasBike = true; }
+    else if (!StrCompare(k, "bapp") && nbapp < MAXAPP) { bapp[nbapp][0] = field(&line); bapp[nbapp][1] = field(&line); nbapp++; }
+    else if (!StrCompare(k, "bnear") && nbnear < MAXST) { bnear[nbnear][0] = field(&line); bnear[nbnear][1] = field(&line); nbnear++; }
+    else if (!StrCompare(k, "pick")) { UInt16 i; for (i = 0; i < 4; i++) pick[i] = field(&line); hasPick = true; }
+    else if (!StrCompare(k, "ptype") && nptype < 6) { UInt16 i; for (i = 0; i < 3; i++) ptype[nptype][i] = field(&line); nptype++; }
     else if (!StrCompare(k, "confirm")) { UInt16 i; for (i = 0; i < 4; i++) confirm[i] = field(&line); hasConfirm = true; }
   }
+  if (!hasPick || StrCompare(mode_, "message")) pickOpen = false;
 }
 
 // ------------------------------------------------------------------ drawing
@@ -251,9 +264,43 @@ static void draw(void) {
     }
     y += 48;
     for (i = 0; i < nnote && y + 20 < H - 70; i++, y += 20) wrapC(note[i], y, stdFont);
+  } else if (pickOpen && hasPick) {
+    Coord half = (W - 60) / 2;
+    wrapC("Which bike?", 60, largeBoldFont);
+    button(B_OWN, "My bike", 30, 100, half - 4, 44, !StrCompare(pick[0], "own"));
+    button(B_SHARED, pick[1][0] == '1' ? "Shared" : "Shared (none)", 30 + half + 4, 100, half - 4, 44, !StrCompare(pick[0], "shared"));
+    y = 160;
+    if (!StrCompare(pick[0], "own"))
+      for (i = 0; i < nptype; i++)
+        button(B_TYPE + i, ptype[i][1], 30 + (i % 2) * (half + 4), y + (i / 2) * 52, half - 4, 44, ptype[i][2][0] == '1');
+    if (!StrCompare(pick[0], "own")) y += 3 * 52 + 8;
+    if (pick[1][0] == '1' && pick[2][0]) {
+      char r[60];
+      StrPrintF(r, "Remember for %s: %s", pick[2], pick[3][0] == '1' ? "on" : "off");
+      button(B_REMEMBER, r, 30, y, W - 60, 40, pick[3][0] == '1');
+      y += 52;
+    }
+    button(B_DONE, "Done", 30, y + 8, W - 60, 44, false);
   } else {
     wrapC(title, 60, largeBoldFont);
     for (i = 0, y = 96; i < ndetail; i++, y += 22) wrapC(detail[i], y, stdFont);
+    if (hasBike) {
+      button(B_BIKE, bikeChip, 30, y + 6, W - 60, 38, false);
+      y += 50;
+      if (*bikeNote) { wrapC(bikeNote, y, stdFont); y += 22; }
+      for (i = 0; i < nbnear && y + 80 < H - 90; i++) {
+        UInt16 j;
+        wrapC(bnear[i][1], y, stdFont);
+        y += 22;
+        for (j = 0; j < nbapp; j++) {
+          char g[40];
+          Coord bw = (W - 60) / (nbapp ? nbapp : 1);
+          if (nbapp > 1) StrPrintF(g, "Walk - %s", bapp[j][1]); else StrCopy(g, "Walk");
+          button(B_GO + i * MAXAPP + j, g, 30 + j * bw, y, bw - 4, 34, false);
+        }
+        y += 44;
+      }
+    }
     for (i = 0; i < nplace && y + 46 < H - 90; i++, y += 46) button(B_PLACE + i, place[i], 30, y + 6, W - 60, 38, false);
   }
   // the bottom: a call or a message comes before the music
@@ -335,7 +382,17 @@ static void tap(Coord x, Coord y) {
   KButton *k = kHit(x, y);
   char s[64];
   if (!k) return;
-  if (k->id >= B_PLACE) { StrPrintF(s, "route/%u", k->id - B_PLACE); request(s); }
+  if (k->id >= B_GO) {
+    UInt16 n = k->id - B_GO, st = n / MAXAPP, ap = n % MAXAPP;
+    if (st < nbnear && ap < nbapp) { StrPrintF(s, "bike/go/%s/%s", bnear[st][0], bapp[ap][0]); request(s); }
+  } else if (k->id >= B_TYPE) {
+    if (k->id - B_TYPE < nptype) { StrPrintF(s, "bike/type/%s", ptype[k->id - B_TYPE][0]); request(s); }
+  } else if (k->id == B_BIKE) { pickOpen = true; refresh(true); }
+  else if (k->id == B_DONE) { pickOpen = false; refresh(true); }
+  else if (k->id == B_OWN) request("bike/kind/own");
+  else if (k->id == B_SHARED) request("bike/kind/shared");
+  else if (k->id == B_REMEMBER) request(pick[3][0] == '1' ? "bike/remember/off" : "bike/remember/on");
+  else if (k->id >= B_PLACE) { StrPrintF(s, "route/%u", k->id - B_PLACE); request(s); }
   else if ((k->id == B_PREV || k->id == B_NEXT) && media[2][0] == '1') request(k->id == B_PREV ? "media/back30" : "media/fwd30");
   else if (k->id <= B_DISMISS) request(cmd[k->id]);
   else if (k->id == B_YES) request(confirm[0]);
