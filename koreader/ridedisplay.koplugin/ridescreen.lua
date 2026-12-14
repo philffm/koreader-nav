@@ -65,7 +65,9 @@ function RideScreen:init()
     self.covers_fullscreen = true
     if Device:isTouchDevice() then
         local whole = function() return self.dimen end
-        self.ges_events.Close = { GestureRange:new{ ges = "hold", range = whole } }
+        -- Holding closes the display, except on the SOS button, where it starts the alert.
+        self.ges_events.HoldPress = { GestureRange:new{ ges = "hold", range = whole } }
+        self.ges_events.HoldRelease = { GestureRange:new{ ges = "hold_release", range = whole } }
         self.ges_events.TapControl = { GestureRange:new{ ges = "tap", range = whole } }
     end
     if Device:hasKeys() then
@@ -160,6 +162,9 @@ function RideScreen:poll()
     -- says so, with no arrow and distance that could be taken for live.
     if state then
         self.last_nav = model.mode == "nav" and not model.stale and model or nil
+    elseif self.model and self.model.mode == "sos" then
+        -- The reader cannot know what happened to the alert: say so at once, no matter how short the gap.
+        model = NavState.sosLost(self.model.header)
     elseif self.last_nav and self.last_ok then
         local age = os.time() - self.last_ok
         if age < NavState.STALE_AFTER then
@@ -180,6 +185,7 @@ function RideScreen:poll()
         -- route starts or ends, so e-ink keeps no shadow of the old screen.
         local alert = model.mode ~= self.model.mode
             or (model.stale ~= nil) ~= (self.model.stale ~= nil)
+            or (model.mode == "sos" and model.phase ~= self.model.phase)
             or (model.call and not self.model.call)
             or (model.message and (not self.model.message or self.model.message.id ~= model.message.id))
         self:show(model, alert)
@@ -189,7 +195,45 @@ function RideScreen:poll()
         Device.powerd:resetT1Timeout()
     end
     -- Phone unreachable: back off so blocked requests don't make taps unresponsive.
-    UIManager:scheduleIn(state and self.interval or math.max(self.interval, 5), self.poll_task)
+    -- During an alert, look every second and never back off.
+    if model.mode == "sos" then
+        UIManager:scheduleIn(1, self.poll_task)
+    else
+        UIManager:scheduleIn(state and self.interval or math.max(self.interval, 5), self.poll_task)
+    end
+end
+
+-- SOS needs about 3 s of holding in all: the hold gesture fires after half a second, then this long.
+local SOS_HOLD = 2.5
+
+function RideScreen:onHoldPress(_, ges)
+    local action = NavState.findRegion(self.regions, ges.pos.x, ges.pos.y)
+    if action == "sos" then
+        self:cancelSosHold()
+        self.sos_timer = function()
+            self.sos_timer = nil
+            self:sendCommand("sos/start")
+        end
+        UIManager:scheduleIn(SOS_HOLD, self.sos_timer)
+        return true
+    end
+    -- On the alert screens a stray hold must not leave the display.
+    if self.model.mode == "sos" then return true end
+    return self:onClose()
+end
+
+function RideScreen:onHoldRelease()
+    if self.sos_timer then
+        self:cancelSosHold()
+        return true
+    end
+end
+
+function RideScreen:cancelSosHold()
+    if self.sos_timer then
+        UIManager:unschedule(self.sos_timer)
+        self.sos_timer = nil
+    end
 end
 
 function RideScreen:onTapControl(_, ges)
@@ -201,6 +245,8 @@ function RideScreen:onTapControl(_, ges)
         self:onClose()
     elseif action == "rotate" then
         self:rotate()
+    elseif action == "sos" then
+        UIManager:show(InfoMessage:new{ text = "Hold SOS for 3 seconds to send an alert.", timeout = 3 })
     elseif action == "update" then
         if self.on_update then self.on_update() end
     elseif action and action:match("^dockask/") then
@@ -430,6 +476,7 @@ function RideScreen:buildHeader(header)
     local model = self.model_for_header or {}
     local mic, pin = model.can_open_apps, model.places_button
     local tiles = model.apps_button
+    local sos = model.sos_button
     local n_sq = 2 + (mic and 1 or 0) + (pin and 1 or 0) + (tiles and 1 or 0)
     local buttons = HorizontalGroup:new{ align = "center" }
     local x = w - n_sq * h - self.line
@@ -463,9 +510,19 @@ function RideScreen:buildHeader(header)
         widgets[i], widths[i] = text, text:getSize().w
     end
     local buttons_w = n_sq * h + self.line
-    local available = w - buttons_w - 2 * pad
+    local sos_w = sos and h or 0
+    local available = w - buttons_w - 2 * pad - sos_w
     local count = NavState.fitHeader(widths, gap, available)
-    local row = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = pad } }
+    local row = HorizontalGroup:new{ align = "center" }
+    if sos then
+        -- SOS sits at the far left edge, as far from the close button as the screen allows. Hold 3 s.
+        table.insert(self.regions, { x = 0, y = 0, w = h, h = h, action = "sos" })
+        local side = math.floor(h * 0.84)
+        table.insert(row, CenterContainer:new{ dimen = Geom:new{ w = h, h = h },
+            Card:new{ width = side, height = side, radius = math.floor(side / 2), border = self.line * 2,
+                child = TextWidget:new{ text = "SOS", face = face(BOLD, 0.022) } } })
+    end
+    table.insert(row, HorizontalSpan:new{ width = pad })
     for i = 1, count do
         table.insert(row, widgets[i])
         if i < count then table.insert(row, HorizontalSpan:new{ width = gap }) end
@@ -1577,8 +1634,85 @@ function RideScreen:buildNav(model, h, compact, y)
     }
 end
 
+--- The emergency screens: a black banner, a few plain words, and big buttons.
+function RideScreen:buildSos(model)
+    local w, h = self.dimen.w, self.dimen.h
+    local short = math.min(w, h)
+    local pad = math.floor(short * 0.06)
+    local gap = math.floor(short * 0.03)
+    local phase = model.phase
+    local banner_text = ({ countdown = "EMERGENCY ALERT", sending = "SENDING THE ALERT", sent = "ALERT SENT",
+        failed = "ALERT NOT SENT", lost = "NO CONTACT WITH THE PHONE" })[phase] or "EMERGENCY"
+    local function words(text, size, bold)
+        return TextBoxWidget:new{ text = text, face = face(bold and BOLD or REGULAR, size),
+            width = w - 2 * pad, alignment = "center" }
+    end
+    local items = {}
+    local function say(text, size, bold) items[#items + 1] = { widget = words(text, size, bold) } end
+    local function btn(text, bh, action, outline)
+        items[#items + 1] = { button = text, h = bh, action = action, outline = outline }
+    end
+    local big, small = math.floor(short * 0.2), math.floor(short * 0.11)
+
+    if phase == "countdown" then
+        items[#items + 1] = { widget = TextWidget:new{ text = tostring(model.left or 0), face = face(BOLD, 0.32) } }
+        say("Sending your position to", 0.05, false)
+        say(model.to, 0.06, true)
+        btn("CANCEL", big, "sos/cancel", false)
+        btn("Send now", small, "sos/now", true)
+    elseif phase == "sending" then
+        say("Sending to", 0.05, false)
+        say(model.to, 0.07, true)
+        say("Call 112 if you need help right now.", 0.045, false)
+    elseif phase == "sent" then
+        say(model.to .. " have your position", 0.07, true)
+        say((model.sent and ("Sent " .. model.sent .. ". ") or "") .. "It updates every minute until you stop it.", 0.045, false)
+        if model.dial then btn("Call 112", big, "sos/dial", false) end
+        btn("Stop sharing", small, "sos/stop", true)
+    elseif phase == "failed" then
+        say("The alert did not go out.", 0.07, true)
+        say("Check the signal on your phone. Call 112 if you need help.", 0.045, false)
+        if model.dial then btn("Call 112", big, "sos/dial", false) end
+        btn("Try again", small, "sos/start", true)
+        btn("Close", small, "sos/stop", true)
+    else -- lost
+        say("This screen cannot tell whether the alert was sent.", 0.06, true)
+        say("Call 112 yourself if you need help.", 0.05, false)
+        btn("Close", small, "close", true)
+    end
+
+    -- The banner, then everything else centred in what is left.
+    local banner_h = math.floor(self.header_h * 1.5)
+    local total = 0
+    for i, it in ipairs(items) do
+        it.height = it.button and it.h or it.widget:getSize().h
+        total = total + it.height + (i > 1 and gap or 0)
+    end
+    local top = banner_h + math.max(gap, math.floor((h - banner_h - total) / 2))
+    local stack = VerticalGroup:new{ align = "center" }
+    table.insert(stack, FrameContainer:new{ background = BLACK, bordersize = 0, padding = 0, margin = 0,
+        CenterContainer:new{ dimen = Geom:new{ w = w, h = banner_h },
+            TextWidget:new{ text = banner_text, face = face(BOLD, 0.05), fgcolor = WHITE, max_width = w - 2 * pad } } })
+    table.insert(stack, VerticalSpan:new{ width = top - banner_h })
+    local y = top
+    for i, it in ipairs(items) do
+        if it.button then
+            table.insert(stack, self:button(it.button, w - 2 * pad, it.h, pad, y, it.action, it.outline))
+        else
+            table.insert(stack, CenterContainer:new{ dimen = Geom:new{ w = w, h = it.height }, it.widget })
+        end
+        y = y + it.height
+        if i < #items then
+            table.insert(stack, VerticalSpan:new{ width = gap })
+            y = y + gap
+        end
+    end
+    return FrameContainer:new{ dimen = self.dimen:copy(), background = WHITE, bordersize = 0, padding = 0, margin = 0, stack }
+end
+
 function RideScreen:build(model)
     self.regions = {}
+    if model.mode == "sos" then return self:buildSos(model) end
     local w, h, line = self.dimen.w, self.dimen.h, self.line
     local stack = VerticalGroup:new{ align = "left" }
     local y = 0
@@ -1664,6 +1798,7 @@ function RideScreen:onClose()
 end
 
 function RideScreen:onCloseWidget()
+    self:cancelSosHold()
     if self.line_cache and self.line_cache.bb then self.line_cache.bb:free() end
     self.line_cache = {}
     UIManager:unschedule(self.poll_task)

@@ -157,6 +157,12 @@ On home Wi-Fi instead of a hotspot, enter the phone's address under Ride display
 - Places on the way are looked up in [OpenStreetMap](https://www.openstreetmap.org) (Overpass API at ovp.dresel.systems, or overpass.private.coffee if that fails) with your location rounded
   to about 1 km, and free docks at [CityBikes](https://citybik.es). Switch them off in RideLink under “Show on the way”.
 
+- The emergency button is **off until you pick a contact and allow SMS**. Holding SOS on the reader starts a countdown on the phone
+  (5 to 15 s, 8 by default). If it runs out, the phone texts your contacts your exact position as an OpenStreetMap link
+  and repeats it every minute for at most three hours, until you press *Stop sharing*. The texts go out over your own SIM, so
+  your carrier sees them and may charge for them; no server of ours is involved. Contacts are stored on the phone only and are not part of a backup.
+  It adds to the 112 call and does not replace it: Android does not let apps place emergency calls, so the *Call 112* button only opens the dialer.
+
 ## Status
 
 Works and tested on a Samsung Galaxy Z Fold and a Kindle with KOReader: CoMaps navigation, media, messages, Ride Focus, auto start.

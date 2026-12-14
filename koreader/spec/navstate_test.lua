@@ -428,6 +428,30 @@ do
     check("update hint ready", NavState.model({ v = 1, status = "idle" }, nil, { now = 1, update = "0.2.0" }).update, "0.2.0")
     check("no update hint while riding", NavState.model({ v = 1, status = "navigating", turn = "TURN_LEFT", dist_to_turn = "1 m" }, nil,
         { now = 1, update = "0.2.0" }).update, nil)
+
+    -- Emergency button: the ring only when the phone says it is set up; the alert screens over everything.
+    local nav = { v = 1, status = "navigating", turn = "TURN_LEFT", dist_to_turn = "350 m" }
+    local ready = { v = 1, status = "idle", sos = { ready = true, phase = "idle" } }
+    check("sos ring when ready", NavState.model(ready, nil, { now = 1 }).sos_button, true)
+    check("no ring when not set up", NavState.model({ v = 1, status = "idle", sos = { ready = false, phase = "idle" } }, nil, { now = 1 }).sos_button, nil)
+    check("no ring on an old RideLink", NavState.model({ v = 1, status = "idle" }, nil, { now = 1 }).sos_button, nil)
+    nav.sos = { ready = true, phase = "idle" }
+    check("ring while riding", NavState.model(nav, nil, { now = 1 }).sos_button, true)
+    nav.sos = { ready = true, phase = "countdown", left = 6, to = { "Anna", "Jonas" }, dial = true }
+    local cd = NavState.model(nav, nil, { now = 1 })
+    check("countdown over the ride", cd.mode, "sos")
+    check("countdown seconds", cd.left, 6)
+    check("countdown names", cd.to, "Anna, Jonas")
+    nav.sos = { ready = true, phase = "sent", to = { "Anna", "Jonas" }, ok = { "Anna" }, sent_at = 1796661600000, dial = true }
+    local sent = NavState.model(nav, nil, { now = 1 })
+    check("sent names only who got it", sent.to, "Anna")
+    check("sent offers 112", sent.dial, true)
+    nav.sos = { ready = true, phase = "failed", to = { "Anna" }, dial = false }
+    check("failed has no 112 without the dialer", NavState.model(nav, nil, { now = 1 }).dial, false)
+    check("lost contact", NavState.sosLost({}).phase, "lost")
+    check("sos key differs per second", NavState.same(cd, NavState.sosModel({ phase = "countdown", left = 5, to = { "Anna", "Jonas" } }, cd.header)), false)
+    check("sos feedback on failure", NavState.feedback("sos/start", false, cd) ~= nil, true)
+    check("sos feedback on success", NavState.feedback("sos/cancel", true, cd), nil)
 end
 
 if failures == 0 then print("navstate: all checks passed") else os.exit(1) end

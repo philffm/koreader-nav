@@ -55,7 +55,7 @@ import java.util.function.Consumer;
 
 /** Four tabs: Ride (connection and setup), Display (what the e-reader shows), Places, Backup. */
 public class MainActivity extends AppCompatActivity {
-    private static final int REQ_ACCESS = 1, REQ_EXPORT = 10, REQ_IMPORT = 11;
+    private static final int REQ_ACCESS = 1, REQ_EXPORT = 10, REQ_IMPORT = 11, REQ_SMS = 4, REQ_CONTACT = 12;
     private static final int PRIMARY = 0xff006a60, CARD = 0xffe9efed, HERO = 0xff9ef2e4, VARIANT = 0xff3f4946;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -93,9 +93,9 @@ public class MainActivity extends AppCompatActivity {
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
 
         BottomNavigationView nav = new BottomNavigationView(this);
-        String[] names = {"Ride", "Display", "Places", "Backup"};
+        String[] names = {"Ride", "Display", "Places", "Backup", "Emergency"};
         int[] icons = {R.drawable.ic_tab_ride, R.drawable.ic_tab_display,
-                R.drawable.ic_tab_places, R.drawable.ic_tab_backup};
+                R.drawable.ic_tab_places, R.drawable.ic_tab_backup, R.drawable.ic_tab_sos};
         for (int i = 0; i < names.length; i++) nav.getMenu().add(0, i + 1, i, names[i]).setIcon(icons[i]);
         nav.setSelectedItemId(tab + 1);
         nav.setOnItemSelectedListener(item -> {
@@ -149,7 +149,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void show(int which) {
         tab = which;
-        heading.setText(new String[]{"RideLink", "On the e-reader", "Places", "Backup"}[which]);
+        heading.setText(new String[]{"RideLink", "On the e-reader", "Places", "Backup", "Emergency"}[which]);
         View old = content.getChildAt(0);
         int scroll = old instanceof ScrollView && Integer.valueOf(which).equals(old.getTag()) ? old.getScrollY() : 0;
         content.removeAllViews();
@@ -159,7 +159,8 @@ public class MainActivity extends AppCompatActivity {
         if (which == 0) ride(page);
         else if (which == 1) display(page);
         else if (which == 2) places(page);
-        else backup(page);
+        else if (which == 3) backup(page);
+        else emergency(page);
         ScrollView sv = new ScrollView(this);
         sv.setTag(which);
         sv.addView(page);
@@ -606,6 +607,96 @@ public class MainActivity extends AppCompatActivity {
         add(page, c);
     }
 
+    // ---- Emergency ----
+
+    private void emergency(LinearLayout page) {
+        note(page, "Hold SOS on the e-reader for 3 seconds. After a short countdown this phone texts your contacts "
+                + "your position, then updates it every minute until you stop it. It adds to the 112 call, it does not replace it.");
+        permission(page, "Send SMS", "Needed to text your contacts from this phone", Sos.hasSmsPermission(this),
+                () -> requestPermissions(new String[]{android.Manifest.permission.SEND_SMS}, REQ_SMS));
+
+        List<String[]> contacts = Prefs.sosContacts(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < contacts.size(); i++) {
+            final int at = i;
+            MaterialButton remove = outlined("Remove");
+            remove.setOnClickListener(v -> {
+                List<String[]> now = Prefs.sosContacts(this);
+                if (at < now.size()) now.remove(at);
+                Prefs.setSosContacts(this, now);
+                show(tab);
+            });
+            list.addView(row(contacts.get(i)[0], contacts.get(i)[1], null, remove, 0xffffffff));
+        }
+        MaterialButton add = outlined("Add a contact");
+        add.setOnClickListener(v -> startActivityForResult(
+                new Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI), REQ_CONTACT));
+        panel(page, CARD, "Who gets the alert", list, add,
+                caption(contacts.isEmpty() ? "Without a contact the SOS button stays hidden." : "By SMS from your own SIM. No account, no server of ours."));
+
+        android.widget.EditText name = new android.widget.EditText(this);
+        name.setHint("Your name, as in “Phil needs help”");
+        name.setSingleLine(true);
+        name.setText(Prefs.sosName(this));
+        name.setOnFocusChangeListener((v, focus) -> { if (!focus) Prefs.setSosName(this, name.getText().toString()); });
+        panel(page, CARD, "The message", name,
+                caption("“" + (Prefs.sosName(this).isEmpty() ? "Someone using RideLink" : Prefs.sosName(this))
+                        + " needs help. Position: openstreetmap.org link (fix 12 s ago). Sent by RideLink.”"));
+
+        TextView secs = new TextView(this);
+        secs.setText(Prefs.sosCountdown(this) + " seconds");
+        secs.setTextSize(16);
+        MaterialButton less = outlined("−"), more = outlined("+");
+        less.setOnClickListener(v -> { Prefs.setSosCountdown(this, Prefs.sosCountdown(this) - 1); show(tab); });
+        more.setOnClickListener(v -> { Prefs.setSosCountdown(this, Prefs.sosCountdown(this) + 1); show(tab); });
+        LinearLayout line = new LinearLayout(this);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(less);
+        line.addView(secs, new LinearLayout.LayoutParams(0, -2, 1));
+        line.addView(more);
+        panel(page, CARD, "Countdown before sending", line, caption("Time to cancel by mistake: 5 to 15 seconds."));
+
+        add(page, row("Offer to call 112", "A button on the e-reader opens the dialer; you press call",
+                null, toggle(Prefs.sosOffer112(this), on -> Prefs.setSosOffer112(this, on)), CARD));
+        if (Prefs.sosOffer112(this) && !Extras.canOpenApps(this)) {
+            note(page, "The 112 button also needs “Display over other apps” (see the Ride tab).");
+        }
+
+        MaterialButton test = outlined("Send a test to myself");
+        test.setOnClickListener(v -> {
+            android.widget.EditText number = new android.widget.EditText(this);
+            number.setHint("Your own number");
+            number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+            new MaterialAlertDialogBuilder(this).setTitle("Send a test text to").setView(number)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Send", (d, w) -> {
+                        boolean started = Sos.test(this, number.getText().toString(), ok -> Toast.makeText(this,
+                                ok ? "Test text sent" : "The test text did not go out", Toast.LENGTH_LONG).show());
+                        if (!started) Toast.makeText(this, "Allow SMS first and enter a number", Toast.LENGTH_LONG).show();
+                    }).show();
+        });
+        add(page, test);
+        note(page, "Texts may cost what your plan charges. Contacts and this setup stay on the phone and are not part of a backup.");
+    }
+
+    private void onContactPicked(int code, int result, Intent data) {
+        if (code == REQ_CONTACT && result == RESULT_OK && data != null && data.getData() != null) {
+            try (android.database.Cursor q = getContentResolver().query(data.getData(), new String[]{
+                    android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null)) {
+                if (q != null && q.moveToFirst()) {
+                    List<String[]> all = Prefs.sosContacts(this);
+                    all.add(new String[]{q.getString(0), q.getString(1)});
+                    Prefs.setSosContacts(this, all);
+                }
+            } catch (RuntimeException e) {
+                Toast.makeText(this, "Could not read that contact", Toast.LENGTH_LONG).show();
+            }
+            show(tab);
+        }
+    }
+
     // ---- Backup ----
 
     private void backup(LinearLayout page) {
@@ -639,6 +730,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        onContactPicked(code, result, data);
         if (result != Activity.RESULT_OK || data == null || data.getData() == null) return;
         try {
             if (code == REQ_EXPORT) {

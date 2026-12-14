@@ -188,6 +188,11 @@ function NavState.feedback(action, ok, model)
         return ok and "Opening the route on your phone."
             or "The phone couldn't start the route. Check RideLink's permissions."
     end
+    if action == "sos/start" then
+        return not ok and "Could not reach the phone, so no alert was sent. Call 112 yourself." or nil
+    elseif action:match("^sos/") then
+        return not ok and "The phone did not answer. Call 112 yourself if you need help." or nil
+    end
     local app = action:match("^app/(%d+)$")
     if app then
         local row = model and model.apps and model.apps[tonumber(app) + 1]
@@ -458,6 +463,25 @@ function NavState.stale(last, age, ctx)
     return m
 end
 
+--- The emergency screens (countdown, sending, sent, failed), taking the whole screen.
+-- `sos` is the phone's own account of where the alert is; nothing here decides anything.
+function NavState.sosModel(sos, header)
+    local names = {}
+    for _, n in ipairs(type(sos.ok) == "table" and #sos.ok > 0 and sos.ok or sos.to or {}) do
+        if str(n) ~= "" then names[#names + 1] = str(n) end
+    end
+    local m = { mode = "sos", phase = str(sos.phase), header = header, to = #names > 0 and table.concat(names, ", ") or "your contacts",
+        dial = sos.dial == true }
+    if m.phase == "countdown" then m.left = math.max(0, math.floor(tonumber(sos.left) or 0)) end
+    if m.phase == "sent" and tonumber(sos.sent_at) then m.sent = os.date("%H:%M", math.floor(tonumber(sos.sent_at) / 1000)) end
+    return m
+end
+
+--- Contact with the phone was lost while an alert was running: the reader cannot tell what was sent.
+function NavState.sosLost(header)
+    return { mode = "sos", phase = "lost", header = header, to = "", dial = false }
+end
+
 function NavState.model(state, err, ctx)
     ctx = ctx or {}
     local model = baseModel(state, err)
@@ -475,6 +499,10 @@ function NavState.model(state, err, ctx)
     -- A cheer takes the header's words for a few seconds.
     if ctx.cheer then header = { { text = ctx.cheer, low = true } } end
     model.header = header
+    -- The emergency button: its ring in the header, and its screens over everything else.
+    local sos = type(state) == "table" and type(state.sos) == "table" and state.sos or nil
+    if sos and str(sos.phase) ~= "" and sos.phase ~= "idle" then return NavState.sosModel(sos, header) end
+    if sos and sos.ready == true then model.sos_button = true end
     -- A newer plugin version is waiting: a small bar on the ready screen, never while riding.
     if ctx.update and model.mode == "message" and model.title == "Ready" then model.update = ctx.update end
 

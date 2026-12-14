@@ -98,6 +98,7 @@ public class RideLinkService extends Service {
         worker = new HandlerThread("RideLink-worker");
         worker.start();
         handler = new Handler(worker.getLooper());
+        Sos.init(this);
         ride = new Ride(this, worker.getLooper());
         server = new StateServer(new StateServer.StateSource() {
             @Override public String code() {
@@ -188,6 +189,15 @@ public class RideLinkService extends Service {
             case "places":
                 if (ride != null) ride.wantPlaces();
                 return true;
+            case "sos":
+                switch (p[1]) {
+                    case "start": return Sos.start(this);
+                    case "cancel": return Sos.cancel();
+                    case "now": return Sos.now(this);
+                    case "stop": return Sos.stop(this);
+                    case "dial": return Sos.dial(this);
+                    default: return false;
+                }
             case "message":
                 if ("reply".equals(p[1])) return MediaListener.replyToMessage(this);
                 if ("dismiss".equals(p[1])) return MediaListener.dismissMessage();
@@ -230,6 +240,7 @@ public class RideLinkService extends Service {
             state.put("rain", Extras.rain() == null ? JSONObject.NULL : Extras.rain());
             state.put("places", Places.names(this));
             state.put("can_open_apps", Extras.canOpenApps(this));
+            state.put("sos", Sos.state(this));
             if (ride != null) ride.update(state, navigating);
             if (Prefs.appScreen(this) && Extras.canOpenApps(this)) state.put("apps", Apps.state(this));
 
@@ -258,7 +269,7 @@ public class RideLinkService extends Service {
 
         // Nobody navigating and no e-reader asking for a while: stop to save battery.
         // The next CoMaps route starts RideLink again (auto start).
-        if (Prefs.autoStart(this) && now - lastNavigatingAt > IDLE_STOP_MS && now - lastRequestAt > IDLE_STOP_MS) {
+        if (Prefs.autoStart(this) && !Sos.active() && now - lastNavigatingAt > IDLE_STOP_MS && now - lastRequestAt > IDLE_STOP_MS) {
             stopSelf();
         }
     }

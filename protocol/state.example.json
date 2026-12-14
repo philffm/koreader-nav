@@ -24,5 +24,9 @@
     "title": "[Track title]",
     "artist": "[Artist]",
     "playing": true
+  },
+  "sos": {
+    "ready": true,
+    "phase": "idle"
   }
 }

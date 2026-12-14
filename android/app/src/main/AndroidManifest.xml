@@ -14,6 +14,10 @@
     <!-- Lets RideLink open CoMaps or the assistant while the phone is in your pocket. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Emergency button: texts your chosen contacts from this phone. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <!-- CoMaps' live navigation provider, one permission per CoMaps build. -->
     <uses-permission android:name="app.comaps.permission.READ_NAVIGATION_DATA" />
     <uses-permission android:name="app.comaps.google.permission.READ_NAVIGATION_DATA" />

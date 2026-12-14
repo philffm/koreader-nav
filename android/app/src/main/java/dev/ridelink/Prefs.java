@@ -99,4 +99,35 @@ final class Prefs {
     }
     static boolean displays(Context c, String key) { return p(c).getBoolean("display_" + key, true); }
     static void setDisplays(Context c, String key, boolean v) { p(c).edit().putBoolean("display_" + key, v).apply(); }
+
+    // ---- Emergency (SOS) ----
+
+    /** Who gets the alert: "Name|number" entries. Not part of the backup. */
+    static java.util.List<String[]> sosContacts(Context c) {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        for (String e : p(c).getString("sos_contacts", "").split("\n")) {
+            String[] n = e.split("\\|", 2);
+            if (n.length == 2 && !n[1].trim().isEmpty()) out.add(new String[]{n[0], n[1]});
+        }
+        return out;
+    }
+    static void setSosContacts(Context c, java.util.List<String[]> list) {
+        StringBuilder sb = new StringBuilder();
+        for (String[] e : list) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(e[0].replace("|", " ").replace("\n", " ")).append('|').append(e[1].replace("\n", " "));
+        }
+        p(c).edit().putString("sos_contacts", sb.toString()).apply();
+    }
+
+    /** The name in the message: whoever is riding. */
+    static String sosName(Context c) { return p(c).getString("sos_name", ""); }
+    static void setSosName(Context c, String v) { p(c).edit().putString("sos_name", v.trim()).apply(); }
+
+    static final int[] SOS_COUNTDOWN = {5, 15, 1, 8};
+    static int sosCountdown(Context c) { return distance(c, "sos_countdown", SOS_COUNTDOWN); }
+    static void setSosCountdown(Context c, int s) { setDistance(c, "sos_countdown", s, SOS_COUNTDOWN); }
+
+    static boolean sosOffer112(Context c) { return p(c).getBoolean("sos_112", true); }
+    static void setSosOffer112(Context c, boolean on) { p(c).edit().putBoolean("sos_112", on).apply(); }
 }
