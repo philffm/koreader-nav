@@ -22,6 +22,16 @@ It has two parts:
 | **Velin** — phone app (`android/`) | A small Android app. It reads navigation, media, calls and messages on the phone and serves them on the hotspot. |
 | **Velin for KOReader** (`koreader/ridedisplay.koplugin/`) | A [KOReader](https://github.com/koreader/koreader) plugin that shows it full screen and sends your taps back. |
 
+**Three variants, one phone app and one display logic**
+
+| Variant | Where | State |
+|---|---|---|
+| Android app | `android/` | the phone side, used by all |
+| KOReader plugin | `koreader/ridedisplay.koplugin/` | the main reader display; settings, my bike, SOS |
+| Palm OS app (Kindle, PumpkinOS) | `palmos/` | bike display with turns, music, calls; see [palmos/README.md](palmos/README.md) |
+
+The turn-by-turn logic is written once, in `navstate.lua`; the Palm OS variant runs it unchanged (`tools/sync-palmos.sh`).
+
 ## Screens
 
 | Navigation | Call | Message |
@@ -113,7 +123,7 @@ The plugin finds the phone by itself: on a hotspot, the phone is the reader's ga
 **You need:** an Android phone (8.0 or newer), an e-reader running KOReader (Kindle, Kobo, PocketBook…),
 and [CoMaps](https://github.com/comaps/comaps) 2026.11 or newer (or another navigation app).
 
-Download both from the [latest release](https://github.com/philffm/koreader-nav/releases/latest):
+Download both from the [latest release](https://github.com/philffm/velin-nav/releases/latest):
 `RideLink-x.y.z.apk` for the phone and `ridedisplay.koplugin-x.y.z.zip` for the e-reader.
 
 > **Use your own phone hotspot.** On shared Wi-Fi, anyone could read message previews and press the buttons.

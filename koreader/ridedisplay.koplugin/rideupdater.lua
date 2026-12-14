@@ -5,9 +5,14 @@ newer, which files to fetch, what the checksum is); fetching and installing is i
 
 local Updater = {}
 
-Updater.API_URL = "https://api.github.com/repos/philffm/koreader-nav/releases/latest"
+Updater.API_URL = "https://api.github.com/repos/philffm/velin-nav/releases/latest"
 -- Downloads must come from this project's releases; GitHub hands them on to its own storage hosts.
-Updater.DOWNLOAD_PREFIX = "https://github.com/philffm/koreader-nav/releases/download/"
+-- The project was called koreader-nav before: releases listed under either name are accepted.
+Updater.DOWNLOAD_PREFIX = "https://github.com/philffm/velin-nav/releases/download/"
+Updater.DOWNLOAD_PREFIXES = {
+    Updater.DOWNLOAD_PREFIX,
+    "https://github.com/philffm/koreader-nav/releases/download/",
+}
 Updater.CHECK_EVERY = 24 * 3600 -- look once a day
 Updater.RETRY_AFTER = 3600      -- after a failed look (no internet), try again in an hour
 
@@ -41,7 +46,11 @@ function Updater.pick(release)
     local zip, sha, version
     for _, asset in ipairs(release.assets) do
         local name, url = tostring(asset.name or ""), tostring(asset.browser_download_url or "")
-        if url:sub(1, #Updater.DOWNLOAD_PREFIX) == Updater.DOWNLOAD_PREFIX then
+        local from_here = false
+        for _, prefix in ipairs(Updater.DOWNLOAD_PREFIXES) do
+            if url:sub(1, #prefix) == prefix then from_here = true end
+        end
+        if from_here then
             local v = name:match("^ridedisplay%.koplugin%-(%d+%.%d+%.%d+)%.zip$")
             if v then zip, version = url, v end
             if name:match("^ridedisplay%.koplugin%-%d+%.%d+%.%d+%.zip%.sha256$") then sha = sha or { name = name, url = url } end

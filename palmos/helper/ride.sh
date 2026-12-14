@@ -1,0 +1,65 @@
+#!/bin/sh
+# ride.sh: the Ride app's helper (started by run.sh): a bike display for Velin, the phone app of
+# velin-nav. While PALM/Ride/active exists it asks the phone every 2 s and writes PALM/Ride/model (ride.lua).
+#   PALM/Ride/config    two lines: phone address (empty: the hotspot's gateway), pairing code. Left empty, what
+#                       KOReader's Velin plugin was given is used (its settings are only read)
+#   PALM/Ride/request   commands from the app, one a line: media/toggle, call/answer, place/7, skip/7 ...
+# Meanwhile "Lock after" is held off (the screen must not lock on a ride); it is put back afterwards.
+cd "$(dirname "$0")"
+D=./vfs/app_card/PALM/Ride
+A=./vfs/app_card/PALM/autolock
+T=/tmp/ride
+mkdir -p "$D" $T
+restore() {
+  [ -f "$D/autolock.saved" ] && { cp "$D/autolock.saved" "$A"; rm -f "$D/autolock.saved"; }
+}
+KO=${KOSETTINGS:-/mnt/us/koreader/settings.reader.lua}
+ko() { sed -n "s/^ *\[\"ridedisplay_$1\"\] = \"\{0,1\}\([A-Za-z0-9.:-]*\)\"\{0,1\},.*/\1/p" "$KO" 2>/dev/null | head -n 1; }
+publish() {  # publish the model in $T/model if it says something new
+  cmp -s $T/model "$D/model" || { cp $T/model "$D/model.new" && mv "$D/model.new" "$D/model"; }
+}
+rm -f "$D/active" "$D/request" "$D/model"; restore
+host= code= seq= last=0 skip= was=
+while :; do
+  if [ ! -f "$D/active" ]; then
+    [ -n "$was" ] && { restore; was=; rm -f "$D/model" $T/state; seq=; }
+    sleep 2; continue
+  fi
+  was=1
+  if [ -s "$A" ] && [ "$(cat "$A")" != 0 ]; then cp "$A" "$D/autolock.saved"; echo 0 > "$A"; fi
+  host=$(sed -n 1p "$D/config" 2>/dev/null); code=$(sed -n 2p "$D/config" 2>/dev/null | tr -cd 0-9)
+  [ -n "$code" ] || code=$(ko code)
+  [ -n "$host" ] || host=$(ko host)
+  [ -n "$host" ] || host=$(lua ./ride.lua gateway < /proc/net/route 2>/dev/null)
+  case $host in *[!A-Za-z0-9.:-]*) host=;; *:*) ;; ?*) host=$host:8765;; esac
+  if [ -s "$D/request" ]; then
+    mv "$D/request" $T/request
+    while read -r cmd; do
+      case $cmd in
+        ''|*[!a-z0-9/_-]*) ;;
+        skip/*) skip=${cmd#skip/}; seq= ;;
+        *) [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/$cmd"; seq= ;;
+      esac
+    done < $T/request
+  fi
+  status=000
+  [ -n "$host" ] && status=$(curl -s -m 3 -H "X-RideLink-Code: $code" -o $T/new -w '%{http_code}' "http://$host/state${seq:+?since=$seq}")
+  now=$(date +%s)
+  if [ "$status" = 200 ]; then
+    last=$now
+    if ! grep -q '"same": *true' $T/new; then
+      cp $T/new $T/state
+      seq=$(sed -n 's/.*"seq": *\([0-9]*\).*/\1/p' $T/new | head -n 1)
+    fi
+    lua ./ride.lua model $T/state 0 "$skip" > $T/model 2>>./ride.log && publish
+  else
+    seq=
+    if [ "$status" = 401 ]; then lua ./ride.lua error "Set the pairing code shown in Velin: Setup." > $T/model && publish
+    elif [ -s $T/state ] && [ $((now - last)) -lt 600 ]; then
+      [ $((now - last)) -ge 20 ] && lua ./ride.lua model $T/state $((now - last)) "$skip" > $T/model && publish
+    elif [ -z "$host" ]; then lua ./ride.lua error "Join the phone's hotspot." > $T/model && publish
+    else lua ./ride.lua error "Can't reach Velin. Is it on, and the Kindle on its hotspot?" > $T/model && publish
+    fi
+  fi
+  sleep 2
+done

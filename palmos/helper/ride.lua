@@ -1,0 +1,114 @@
+-- ride.lua: what Velin sends (JSON) -> the lines the Ride app draws, through velin-nav's navstate.lua
+-- (ride/navstate.lua, an unchanged copy of koreader/ridedisplay.koplugin/navstate.lua: tools/sync-palmos.sh).
+--   lua ride.lua model STATE.json [age=seconds] [skip=id]   -> "key|value..." lines, Windows-1252
+--   lua ride.lua error TEXT                                 -> the same for "no phone"
+--   lua ride.lua gateway < /proc/net/route                  -> the phone's address on its hotspot
+package.path = "./ride/?.lua;" .. package.path
+local NavState = require("navstate")
+local mode = arg[1]
+if mode == "gateway" then
+  local g = NavState.gatewayFromRoute(io.read("*a"))
+  if g then print(g) end
+  os.exit(0)
+end
+
+local s, pos
+local function utf8char(u)
+  if u < 128 then return string.char(u) end
+  if u < 2048 then return string.char(192 + math.floor(u / 64), 128 + u % 64) end
+  return string.char(224 + math.floor(u / 4096), 128 + math.floor(u / 64) % 64, 128 + u % 64)
+end
+local esc = { n = "\n", t = "\t", r = "\r", b = "\b", f = "\f" }
+local function str()
+  local out = {}
+  pos = pos + 1
+  while true do
+    local i = s:find('["\\]', pos)
+    if not i then error("bad JSON") end
+    out[#out + 1] = s:sub(pos, i - 1)
+    if s:sub(i, i) == '"' then pos = i + 1; return table.concat(out) end
+    local c = s:sub(i + 1, i + 1)
+    if c == "u" then out[#out + 1] = utf8char(tonumber(s:sub(i + 2, i + 5), 16) or 63); pos = i + 6
+    else out[#out + 1] = esc[c] or c; pos = i + 2 end
+  end
+end
+local function value()
+  pos = s:find("[^ \t\r\n]", pos)
+  local c = s:sub(pos, pos)
+  if c == '"' then return str() end
+  if c == "{" or c == "[" then
+    local t, close, n = {}, c == "{" and "}" or "]", 0
+    pos = s:find("[^ \t\r\n]", pos + 1)
+    if s:sub(pos, pos) == close then pos = pos + 1; return t end
+    while true do
+      local k
+      if c == "{" then pos = s:find('"', pos); k = str(); pos = s:find(":", pos, true) + 1
+      else n = n + 1; k = n end
+      t[k] = value()
+      local i = s:find("[,%]}]", pos)
+      pos = i + 1
+      if s:sub(i, i) ~= "," then return t end
+    end
+  end
+  local a, b = s:find("^[-+%.%w]+", pos)
+  local w = s:sub(a, b); pos = b + 1
+  if w == "true" then return true elseif w == "false" then return false elseif w == "null" then return nil end
+  return tonumber(w)
+end
+
+local win = { [8364] = 128, [8230] = 133, [8216] = 145, [8217] = 146, [8220] = 147, [8221] = 148, [8226] = 149, [8211] = 150, [8212] = 151 }
+local function palm(t)   -- UTF-8 -> Windows-1252, no separators or newlines
+  t = tostring(t or ""):gsub("[\r\n\t]", " "):gsub("|", "/")
+  return (t:gsub("[\192-\255][\128-\191]*", function(ch)
+    local b = { ch:byte(1, -1) }
+    local u = b[1] % (#b == 2 and 32 or #b == 3 and 16 or 8)
+    for i = 2, #b do u = u * 64 + b[i] % 64 end
+    if u >= 160 and u < 256 then return string.char(u) end
+    return win[u] and string.char(win[u]) or "?"
+  end))
+end
+local function put(...)
+  local out = {}
+  for i = 1, select("#", ...) do out[i] = palm((select(i, ...))) end
+  io.write(table.concat(out, "|"), "\n")
+end
+
+local model
+if mode == "error" then
+  model = NavState.model(nil, arg[2], {})
+else
+  local f = assert(io.open(arg[2], "rb"))
+  s, pos = f:read("*a"), 1
+  f:close()
+  local ok, state = pcall(value)
+  if not ok or type(state) ~= "table" then state = nil end
+  local age, skip = tonumber(arg[3] or ""), arg[4]
+  local ctx = { now = os.time(), pending_skip = skip ~= "" and skip or nil }
+  model = NavState.model(state, not state and "Velin sent data this can't read" or nil, ctx)
+  if age and age >= NavState.STALE_AFTER and model.mode == "nav" then model = NavState.stale(model, age, ctx) end
+end
+
+put("mode", model.mode)
+for _, h in ipairs(model.header or {}) do put("head", h.text) end
+if model.stale then put("stale", model.stale) end
+if model.mode == "nav" then
+  if model.icon then put("icon", model.icon) end
+  if model.dist_value then put("dist", model.dist_value, model.dist_unit) end
+  for line in tostring(model.instruction or model.street or ""):gmatch("[^\n]+") do put("instr", line) end
+  if model.banner then put("banner", model.banner) end
+  for _, c in ipairs(model.cells or {}) do put("cell", c[1], c[2], c.action or "") end
+  if model.progress then put("progress", tostring(math.floor(model.progress * 100))) end
+  for _, n in ipairs(model.notes or {}) do put("note", n) end
+else
+  put("title", model.title)
+  for line in tostring(model.detail or ""):gmatch("[^\n]+") do put("detail", line) end
+  for _, name in ipairs(model.places or {}) do put("place", name) end
+end
+local m = model.media
+if m then put("media", m.controls and "1" or "0", m.playing and "1" or "0", m.skip and "1" or "0", m.text) end
+if model.call then put("call", model.call.ringing and "1" or "0", model.call.title, model.call.name) end
+if model.message then put("msg", model.message.can_reply and "1" or "0", model.message.from, model.message.text) end
+local c = model.confirm
+if c and c.action then
+  put("confirm", c.action, c.title, c.name, c.decline or "No")
+end

@@ -1,0 +1,389 @@
+// Ride: a bike display for Velin, the phone app of velin-nav (kindle-palmos). ride.sh asks the phone and
+// runs velin-nav's own logic; this app draws the lines of PALM/Ride/model and writes what was tapped to
+// PALM/Ride/request. While PALM/Ride/active exists the helper is at work.
+#include <PalmOS.h>
+#include <VFSMgr.h>
+#include "resource.h"
+#include "../kui.h"
+
+#define BASE "/PALM/Ride"
+#define MAXL 3000
+#define MAXPL 6
+
+enum { B_PLAY = 1, B_PREV, B_NEXT, B_VOLDOWN, B_VOLUP, B_ANSWER, B_DECLINE, B_REPLY, B_DISMISS, B_YES, B_NO,
+  B_SETUP, B_STRAVA, B_PLACE = 100 };
+
+static UInt16 vol;
+static char raw[MAXL], shown[MAXL], buf[MAXL];
+static UInt32 started;
+static Boolean noHelper;              // nothing wrote a model: the system is older than 0.40
+// the model, pointing into buf
+static const char *mode_, *title, *icon, *dist, *unit, *banner, *stale, *progress;
+static const char *head[4], *detail[4], *instr[3], *cellL[4], *cellV[4], *cellA[4], *place[MAXPL], *note[2];
+static UInt16 nhead, ndetail, ninstr, ncell, nplace, nnote;
+static const char *media[4], *call[3], *msg[3], *confirm[4];
+static Boolean hasMedia, hasCall, hasMsg, hasConfirm;
+
+static UInt32 readFile(const char *path, char *to, UInt32 max) {
+  FileRef f;
+  UInt32 got = 0;
+  to[0] = 0;
+  if (VFSFileOpen(vol, path, vfsModeRead, &f) != errNone) return 0;
+  VFSFileRead(f, max - 1, to, &got);
+  VFSFileClose(f);
+  to[got] = 0;
+  return got;
+}
+static void request(const char *cmd) {
+  static char all[400];
+  readFile(BASE "/request", all, sizeof(all));
+  if (StrLen(all) + StrLen(cmd) + 2 >= sizeof(all)) all[0] = 0;
+  StrCat(all, cmd); StrCat(all, "\n");
+  kWriteFile(BASE, BASE "/request", all, StrLen(all));
+}
+static const char *field(char **p) {   // the next |-separated field of a line
+  char *s = *p, *q = s;
+  while (*q && *q != '|') q++;
+  if (*q) *q++ = 0;
+  *p = q;
+  return s;
+}
+static void parse(void) {
+  char *p, *e;
+  mode_ = "message"; title = "Connecting..."; icon = dist = unit = banner = stale = progress = "";
+  nhead = ndetail = ninstr = ncell = nplace = nnote = 0;
+  hasMedia = hasCall = hasMsg = hasConfirm = false;
+  if (noHelper) {   // Shelf brings only this app; ride.sh comes with the system update
+    title = "Needs the system update 0.40";
+    detail[ndetail++] = "System > Software, then start";
+    detail[ndetail++] = "Palm OS again.";
+  }
+  MemMove(buf, raw, MAXL);
+  for (p = buf; *p; p = e) {
+    char *line = p;
+    const char *k;
+    for (e = p; *e && *e != '\n'; e++) ;
+    if (*e) *e++ = 0;
+    k = field(&line);
+    if (!StrCompare(k, "mode")) mode_ = field(&line);
+    else if (!StrCompare(k, "head") && nhead < 4) head[nhead++] = field(&line);
+    else if (!StrCompare(k, "title")) title = field(&line);
+    else if (!StrCompare(k, "detail") && ndetail < 4) detail[ndetail++] = field(&line);
+    else if (!StrCompare(k, "icon")) icon = field(&line);
+    else if (!StrCompare(k, "dist")) { dist = field(&line); unit = field(&line); }
+    else if (!StrCompare(k, "instr") && ninstr < 3) instr[ninstr++] = field(&line);
+    else if (!StrCompare(k, "banner")) banner = field(&line);
+    else if (!StrCompare(k, "stale")) stale = field(&line);
+    else if (!StrCompare(k, "progress")) progress = field(&line);
+    else if (!StrCompare(k, "note") && nnote < 2) note[nnote++] = field(&line);
+    else if (!StrCompare(k, "place") && nplace < MAXPL) place[nplace++] = field(&line);
+    else if (!StrCompare(k, "cell") && ncell < 4) { cellL[ncell] = field(&line); cellV[ncell] = field(&line); cellA[ncell] = field(&line); ncell++; }
+    else if (!StrCompare(k, "media")) { UInt16 i; for (i = 0; i < 4; i++) media[i] = field(&line); hasMedia = true; }
+    else if (!StrCompare(k, "call")) { UInt16 i; for (i = 0; i < 3; i++) call[i] = field(&line); hasCall = true; }
+    else if (!StrCompare(k, "msg")) { UInt16 i; for (i = 0; i < 3; i++) msg[i] = field(&line); hasMsg = true; }
+    else if (!StrCompare(k, "confirm")) { UInt16 i; for (i = 0; i < 4; i++) confirm[i] = field(&line); hasConfirm = true; }
+  }
+}
+
+// ------------------------------------------------------------------ drawing
+// a filled polygon, scan line by scan line (points in pairs; up to 8 of them)
+static void fillPoly(const Int16 *pt, UInt16 n) {
+  Int16 y, y0 = pt[1], y1 = pt[1];
+  UInt16 i, j, k;
+  for (i = 1; i < n; i++) { if (pt[2 * i + 1] < y0) y0 = pt[2 * i + 1]; if (pt[2 * i + 1] > y1) y1 = pt[2 * i + 1]; }
+  for (y = y0; y < y1; y++) {
+    Int16 xs[8];
+    UInt16 nx = 0;
+    for (i = 0, j = n - 1; i < n; j = i++) {
+      Int32 ax = pt[2 * j], ay = pt[2 * j + 1], bx = pt[2 * i], by = pt[2 * i + 1];
+      if ((ay <= y) != (by <= y) && nx < 8) xs[nx++] = ax + (bx - ax) * (2 * (y - ay) + 1) / (2 * (by - ay));
+    }
+    for (i = 1; i < nx; i++) { Int16 v = xs[i]; for (k = i; k && xs[k - 1] > v; k--) xs[k] = xs[k - 1]; xs[k] = v; }
+    for (i = 0; i + 1 < nx; i += 2) if (xs[i + 1] > xs[i]) kFill(xs[i], y, xs[i + 1] - xs[i], 1, true);
+  }
+}
+#define TH 11   // half the arrow's width
+static Int16 isqrt(Int32 v) { Int32 r = v, q = (r + 1) / 2; if (v <= 0) return 0; while (q < r) { r = q; q = (r + v / r) / 2; } return r; }
+static void stroke(Int16 x0, Int16 y0, Int16 x1, Int16 y1) {
+  Int32 dx = x1 - x0, dy = y1 - y0, len = isqrt(dx * dx + dy * dy);
+  Int16 px, py, q[8];
+  if (!len) return;
+  px = -dy * TH / len; py = dx * TH / len;
+  q[0] = x0 + px; q[1] = y0 + py; q[2] = x1 + px; q[3] = y1 + py; q[4] = x1 - px; q[5] = y1 - py; q[6] = x0 - px; q[7] = y0 - py;
+  fillPoly(q, 4);
+}
+static void joint(Int16 x, Int16 y) {   // a round-ish knee
+  Int16 q[16] = { x - TH, y - 4, x - 4, y - TH, x + 4, y - TH, x + TH, y - 4, x + TH, y + 4, x + 4, y + TH, x - 4, y + TH, x - TH, y + 4 };
+  fillPoly(q, 8);
+}
+static void headAt(Int16 x, Int16 y, Int16 dx, Int16 dy) {   // the arrow head beyond (x, y), towards (dx, dy)
+  Int32 len = isqrt((Int32)dx * dx + (Int32)dy * dy);
+  Int16 ux = dx * 100 / len, uy = dy * 100 / len, q[6];
+  q[0] = x + ux * 34 / 100; q[1] = y + uy * 34 / 100;
+  q[2] = x - uy * 28 / 100; q[3] = y + ux * 28 / 100;
+  q[4] = x + uy * 28 / 100; q[5] = y - ux * 28 / 100;
+  fillPoly(q, 3);
+}
+// a path of n points and its head; x mirrored for the left turns
+static void arrow(const Int16 *pt, UInt16 n, Int16 cx, Int16 y, Boolean mirror) {
+  Int16 p[12];
+  UInt16 i;
+  for (i = 0; i < n; i++) { p[2 * i] = cx + (mirror ? -pt[2 * i] : pt[2 * i]); p[2 * i + 1] = y + pt[2 * i + 1]; }
+  for (i = 0; i + 1 < n; i++) stroke(p[2 * i], p[2 * i + 1], p[2 * i + 2], p[2 * i + 3]);
+  for (i = 1; i + 1 < n; i++) joint(p[2 * i], p[2 * i + 1]);
+  headAt(p[2 * n - 2], p[2 * n - 1], p[2 * n - 2] - p[2 * n - 4], p[2 * n - 1] - p[2 * n - 3]);
+}
+// the turn, 160 high from y
+static void turnIcon(const char *name, Int16 cx, Int16 y) {
+  static const Int16 straight[] = { 0, 156, 0, 36 }, right[] = { -40, 156, -40, 66, 40, 66 },
+    slight[] = { -24, 156, -24, 92, 28, 40 }, sharp[] = { -30, 156, -30, 46, 26, 102 },
+    uturn[] = { 36, 156, 36, 40, -36, 40, -36, 112 };
+  Boolean left = StrStr(name, "left") != NULL;
+  if (!StrCompare(name, "finish")) {   // a flag
+    UInt16 i, j;
+    kFill(cx - 44, y + 10, 8, 146, true);
+    for (j = 0; j < 4; j++) for (i = 0; i < 5; i++) if ((i + j) % 2 == 0) kFill(cx - 36 + i * 18, y + 10 + j * 18, 18, 18, true);
+    kFrame(cx - 36, y + 10, 90, 72, 2);
+  } else if (!StrCompare(name, "roundabout")) {   // the way in from below, the ring, a way out
+    static const Int16 ring[] = { 0, 36, 26, 26, 36, 0, 26, -26, 0, -36, -26, -26, -36, 0, -26, 26, 0, 36 };
+    UInt16 i;
+    for (i = 0; i < 8; i++) {
+      stroke(cx + ring[2 * i], y + 70 + ring[2 * i + 1], cx + ring[2 * i + 2], y + 70 + ring[2 * i + 3]);
+      joint(cx + ring[2 * i], y + 70 + ring[2 * i + 1]);
+    }
+    stroke(cx, y + 156, cx, y + 106);
+    stroke(cx + 36, y + 70, cx + 62, y + 70);
+    headAt(cx + 62, y + 70, 1, 0);
+  }
+  else if (StrStr(name, "uturn")) arrow(uturn, 4, cx, y, !StrCompare(name, "uturn_right"));
+  else if (StrStr(name, "sharp")) arrow(sharp, 3, cx, y, left);
+  else if (StrStr(name, "slight") || StrStr(name, "exit")) arrow(slight, 3, cx, y, left);
+  else if (StrStr(name, "right") || left) arrow(right, 3, cx, y, left);
+  else arrow(straight, 2, cx, y, false);
+}
+
+static void wrapC(const char *s, Coord y, FontID f) {   // centred, cut to the screen
+  FontID old = FntSetFont(f);
+  UInt16 len = StrLen(s);
+  while (len && FntCharsWidth(s, len) > W - 12) len--;
+  WinDrawChars(s, len, (W - FntCharsWidth(s, len)) / 2, y);
+  FntSetFont(old);
+}
+static void button(UInt16 id, const char *label, Coord x, Coord y, Coord w, Coord h, Boolean inv) {
+  KButton *b = kAdd(id, label, x, y, w, h);
+  b->inv = inv;
+  kDrawButton(b, boldFont);
+}
+// big distance in seven segments; returns the width
+static Coord digits(const char *s, Coord x, Coord y, Coord h, Boolean draw_) {
+  static const UInt8 seg[10] = { 0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f };
+  Coord w = h / 2, t = h / 8, x0 = x;
+  for (; *s; s++) {
+    if (*s >= '0' && *s <= '9') {
+      UInt8 m = seg[*s - '0'];
+      if (draw_) {
+        if (m & 1) kFill(x + t, y, w - 2 * t, t, true);
+        if (m & 2) kFill(x + w - t, y + t, t, h / 2 - t, true);
+        if (m & 4) kFill(x + w - t, y + h / 2, t, h / 2 - t, true);
+        if (m & 8) kFill(x + t, y + h - t, w - 2 * t, t, true);
+        if (m & 16) kFill(x, y + h / 2, t, h / 2 - t, true);
+        if (m & 32) kFill(x, y + t, t, h / 2 - t, true);
+        if (m & 64) kFill(x + t, y + h / 2 - t / 2, w - 2 * t, t, true);
+      }
+      x += w + t + 2;
+    } else if (*s == '.' || *s == ',') { if (draw_) kFill(x, y + h - t, t, t, true); x += 2 * t + 2; }
+  }
+  return x - x0;
+}
+
+static void draw(void) {
+  RectangleType r;
+  Coord y, by = H - 40;
+  UInt16 i;
+  char t[80];
+  WinScreenLock(winLockCopy);
+  kScreen();
+  RctSetRectangle(&r, 0, 0, W, H);
+  WinEraseRectangle(&r, 0);
+  kClear();
+  { DateTimeType d;   // no title tab: the clock, and at the right what the phone says (rain, its battery)
+    TimSecondsToDateTime(TimGetSeconds(), &d);
+    StrPrintF(t, "%d:%02d", d.hour, d.minute);
+    kText(t, 8, 3, largeBoldFont, false);
+    t[0] = 0;
+    for (i = 0; i < nhead; i++)   // as many as fit, in the phone's order
+      if (kTextW(t, boldFont) + kTextW(head[i], boldFont) + 12 < W - 80) { if (t[0]) StrCat(t, "  "); StrCat(t, head[i]); }
+    kText(t, W - 8 - kTextW(t, boldFont), 6, boldFont, false);
+    kFill(0, KTITLE - 3, W, 2, true); }
+  if (hasConfirm) {
+    wrapC(confirm[1], 90, largeBoldFont);
+    wrapC(confirm[2], 130, largeBoldFont);
+    button(B_YES, "Ride there", 40, 200, W - 80, 56, true);
+    button(B_NO, confirm[3], 40, 270, W - 80, 44, false);
+    WinScreenUnlock();
+    return;
+  }
+  if (!StrCompare(mode_, "nav")) {
+    if (*stale) { wrapC(stale, 80, largeBoldFont); y = 130; }
+    else {
+      Coord w;
+      turnIcon(icon, W / 2, KTITLE + 4);
+      y = KTITLE + 168;
+      w = digits(dist, 0, 0, 56, false) + 8 + kTextW(unit, largeBoldFont);
+      digits(dist, (W - w) / 2, y, 56, true);
+      kText(unit, (W - w) / 2 + w - kTextW(unit, largeBoldFont), y + 56 - 24, largeBoldFont, false);
+      y += 64;
+    }
+    for (i = 0; i < ninstr && i < 2; i++, y += 24) wrapC(instr[i], y, largeBoldFont);
+    if (*banner) { kFill(0, y, W, 26, true); kText(banner, (W - kTextW(banner, boldFont)) / 2, y + 3, boldFont, true); y += 28; }
+    if (*progress) { Coord w = (Coord)((Int32)(W - 24) * StrAToI(progress) / 100); kFrame(10, y + 4, W - 20, 10, 2); kFill(12, y + 6, w, 6, true); y += 18; }
+    for (i = 0; i < ncell; i++) {   // to go, arrive, street or speed
+      Coord cw = W / ncell, x = i * cw;
+      kText(cellL[i], x + 8, y + 2, stdFont, false);
+      if (!StrCompare(cellA[i], "strava")) button(B_STRAVA, "Start", x + 6, y + 18, cw - 12, 28, false);
+      else {
+        FontID old = FntSetFont(largeBoldFont);
+        UInt16 len = StrLen(cellV[i]);
+        while (len && FntCharsWidth(cellV[i], len) > cw - 10) len--;
+        WinDrawChars(cellV[i], len, x + 8, y + 20);
+        FntSetFont(old);
+      }
+    }
+    y += 48;
+    for (i = 0; i < nnote && y + 20 < H - 70; i++, y += 20) wrapC(note[i], y, stdFont);
+  } else {
+    wrapC(title, 60, largeBoldFont);
+    for (i = 0, y = 96; i < ndetail; i++, y += 22) wrapC(detail[i], y, stdFont);
+    for (i = 0; i < nplace && y + 46 < H - 90; i++, y += 46) button(B_PLACE + i, place[i], 30, y + 6, W - 60, 38, false);
+  }
+  // the bottom: a call or a message comes before the music
+  if (hasCall) {
+    wrapC(call[2], by - 52, largeBoldFont);
+    wrapC(call[1], by - 26, stdFont);
+    if (call[0][0] == '1') { button(B_DECLINE, "Decline", 8, by, W / 2 - 12, 34, false); button(B_ANSWER, "Answer", W / 2 + 4, by, W / 2 - 12, 34, true); }
+    else button(B_DECLINE, "Hang up", 8, by, W - 16, 34, true);
+  } else if (hasMsg) {
+    wrapC(msg[1], by - 52, boldFont);
+    wrapC(msg[2], by - 28, largeFont);
+    button(B_DISMISS, "Dismiss", 8, by, W / 2 - 12, 34, false);
+    if (msg[0][0] == '1') button(B_REPLY, "Reply", W / 2 + 4, by, W / 2 - 12, 34, true);
+  } else {
+    if (hasMedia) wrapC(media[3], by - 26, stdFont);
+    if (hasMedia && media[0][0] == '1') {
+      const char *l[5] = { media[2][0] == '1' ? "-30s" : "|<<", media[1][0] == '1' ? "Pause" : "Play",
+        media[2][0] == '1' ? "+30s" : ">>|", "Vol -", "Vol +" };
+      static const UInt16 id[5] = { B_PREV, B_PLAY, B_NEXT, B_VOLDOWN, B_VOLUP };
+      Coord w = (W - 16 - 4 * 6) / 5;
+      for (i = 0; i < 5; i++) button(id[i], l[i], 8 + i * (w + 6), by, w, 34, false);
+    } else if (StrCompare(mode_, "nav")) button(B_SETUP, "Setup", 8, by, 92, 34, false);
+  }
+  WinScreenUnlock();
+}
+
+// e-ink: draw only when the lines, or the clock's minute, changed
+static void refresh(Boolean always) {
+  static UInt32 minute;
+  UInt32 m = TimGetSeconds() / 60;
+  Boolean none;
+  readFile(BASE "/model", raw, MAXL);
+  none = !raw[0] && TimGetSeconds() - started > 15;
+  if (!always && m == minute && none == noHelper && !StrCompare(raw, shown)) return;
+  noHelper = none;
+  minute = m;
+  MemMove(shown, raw, MAXL);
+  parse();
+  draw();
+}
+
+static Boolean askText(const char *label, char *out, UInt16 max, const char *was) {
+  UInt16 prev = WinSetCoordinateSystem(kCoordinatesStandard), area = PINGetInputAreaState(), r;
+  FormType *frm = FrmInitForm(TextForm);
+  FieldType *fld = FrmGetObjectPtr(frm, FrmGetObjectIndex(frm, TextField));
+  MemHandle h = MemHandleNew(max);
+  { char *p = MemHandleLock(h); StrNCopy(p, was, max - 1); p[max - 1] = 0; MemHandleUnlock(h); }
+  FldSetTextHandle(fld, h);
+  FrmCopyLabel(frm, TextLabel, label);
+  FrmSetFocus(frm, FrmGetObjectIndex(frm, TextField));
+  r = FrmDoDialog(frm);
+  out[0] = 0;
+  if (r == TextOK) { const char *s = FldGetTextPtr(fld); StrNCopy(out, s ? s : "", max - 1); out[max - 1] = 0; }
+  FrmDeleteForm(frm);
+  WinSetCoordinateSystem(prev);
+  PINSetInputAreaState(area);
+  return r == TextOK;
+}
+static void setup(void) {   // PALM/Ride/config: address, pairing code
+  char cfg[96], host[42], code[12], *nl;
+  readFile(BASE "/config", cfg, sizeof(cfg));
+  host[0] = code[0] = 0;
+  if ((nl = StrChr(cfg, '\n')) != NULL) {
+    *nl = 0;
+    StrNCopy(host, cfg, sizeof(host) - 1); host[sizeof(host) - 1] = 0;
+    StrNCopy(code, nl + 1, sizeof(code) - 1); code[sizeof(code) - 1] = 0;
+    if ((nl = StrChr(code, '\n')) != NULL) *nl = 0;
+  }
+  { char newCode[12], newHost[42];
+    if (!askText("Pairing code (in Velin):", newCode, sizeof(newCode), code)) return;
+    if (!askText("Phone address (empty: hotspot):", newHost, sizeof(newHost), host)) return;
+    StrPrintF(cfg, "%s\n%s\n", newHost, newCode); }
+  kWriteFile(BASE, BASE "/config", cfg, StrLen(cfg));
+}
+
+static void tap(Coord x, Coord y) {
+  static const char *cmd[] = { "", "media/toggle", "media/prev", "media/next", "media/voldown", "media/volup",
+    "call/answer", "call/decline", "message/reply", "message/dismiss" };
+  KButton *k = kHit(x, y);
+  char s[64];
+  if (!k) return;
+  if (k->id >= B_PLACE) { StrPrintF(s, "route/%u", k->id - B_PLACE); request(s); }
+  else if ((k->id == B_PREV || k->id == B_NEXT) && media[2][0] == '1') request(k->id == B_PREV ? "media/back30" : "media/fwd30");
+  else if (k->id <= B_DISMISS) request(cmd[k->id]);
+  else if (k->id == B_YES) request(confirm[0]);
+  else if (k->id == B_NO) { if (!StrNCompare(confirm[0], "place/", 6)) { StrPrintF(s, "skip/%s", confirm[0] + 6); request(s); } }
+  else if (k->id == B_STRAVA) request("strava");
+  else if (k->id == B_SETUP) { setup(); refresh(true); }
+}
+
+static Boolean handler(EventType *e) {
+  if (e->eType == frmOpenEvent || e->eType == winDisplayChangedEvent || e->eType == frmUpdateEvent) { refresh(true); return true; }
+  if (e->eType == penDownEvent && e->screenY < H) { tap(e->screenX, e->screenY); return true; }
+  return false;
+}
+
+UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
+  EventType e;
+  UInt16 err;
+  UInt32 it = vfsIteratorStart;
+  if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
+  if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
+  raw[0] = shown[0] = 0;
+  started = TimGetSeconds();
+  noHelper = false;
+  VFSFileDelete(vol, BASE "/request");
+  kWriteFile(BASE, BASE "/active", "1\n", 2);
+  FrmGotoForm(MainForm);
+  do {
+    kGetEvent(&e, SysTicksPerSecond());
+    if (e.eType == nilEvent) { if (!kMenuOpen()) refresh(false); continue; }
+    if (kMenuOpen()) { if (SysHandleEvent(&e) || kMenu(&e)) continue; }
+    else {
+      if (SysHandleEvent(&e)) continue;
+      if (e.eType == menuEvent) {
+        if (e.data.menu.itemID == aboutCmd) kAlert(AboutAlert); else if (e.data.menu.itemID == setupCmd) setup();
+        refresh(true);
+        continue;
+      }
+      if (MenuHandleEvent(NULL, &e, &err)) continue;
+    }
+    if (e.eType == frmLoadEvent) {
+      FormType *frm = FrmInitForm(e.data.frmLoad.formID);
+      FrmSetActiveForm(frm);
+      FrmSetEventHandler(frm, handler);
+      continue;
+    }
+    FrmDispatchEvent(&e);
+  } while (e.eType != appStopEvent);
+  VFSFileDelete(vol, BASE "/active");
+  FrmCloseAllForms();
+  return 0;
+}
