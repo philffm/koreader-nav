@@ -167,7 +167,8 @@ final class Ride {
             for (String[] a : Extras.routeApps(context)) apps.put(new JSONObject().put("id", a[0]).put("name", a[1]));
             state.put("pending", new JSONObject().put("id", id).put("name", label).put("apps", apps));
         }
-        if (auto && Prefs.show(context, "dock")) docks(state, now);
+        Bike.update(context, state, here, now);
+        if (auto && Prefs.show(context, "dock") && !"own".equals(Bike.kind(context))) docks(state, now);
         else if (navigating) dockLog("switched off in the Display tab");
         if (guessed) { // only used here: coordinates are not served
             state.remove("dest_lat");

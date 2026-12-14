@@ -185,6 +185,7 @@ public class RideLinkService extends Service {
             case "strava":
                 // Only if switched on here, and never on top of a running recording.
                 return Prefs.stravaStart(this) && !MediaListener.stravaRecording() && Extras.startStrava(this);
+            case "bike": return Bike.command(this, p[1]);
             case "dock": return ride != null && ride.routeToDock(p[1]);
             case "places":
                 if (ride != null) ride.wantPlaces();
@@ -304,7 +305,7 @@ public class RideLinkService extends Service {
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("RideLink is on")
+                .setContentTitle("Velin is on")
                 .setContentText("Sharing CoMaps directions with your e-reader (port " + StateServer.PORT + ")")
                 .setContentIntent(open)
                 .setOngoing(true)

@@ -490,7 +490,7 @@ public class MainActivity extends AppCompatActivity {
             all.add(to, all.remove(from));
             Places.save(this, all);
         });
-        note(page, "To add one: in CoMaps, open a place, then Share → RideLink. Up to " + Places.MAX + ".");
+        note(page, "To add one: in CoMaps, open a place, then Share → Velin. Up to " + Places.MAX + ".");
     }
 
     // ---- Areas kept on the phone ----
@@ -641,8 +641,8 @@ public class MainActivity extends AppCompatActivity {
         name.setText(Prefs.sosName(this));
         name.setOnFocusChangeListener((v, focus) -> { if (!focus) Prefs.setSosName(this, name.getText().toString()); });
         panel(page, CARD, "The message", name,
-                caption("“" + (Prefs.sosName(this).isEmpty() ? "Someone using RideLink" : Prefs.sosName(this))
-                        + " needs help. Position: openstreetmap.org link (fix 12 s ago). Sent by RideLink.”"));
+                caption("“" + (Prefs.sosName(this).isEmpty() ? "Someone using Velin" : Prefs.sosName(this))
+                        + " needs help. Position: openstreetmap.org link (fix 12 s ago). Sent by Velin.”"));
 
         TextView secs = new TextView(this);
         secs.setText(Prefs.sosCountdown(this) + " seconds");

@@ -166,7 +166,7 @@ final class Sos {
             phase = "failed";
             return;
         }
-        sendTo(app, contacts, who(app) + " needs help. " + where(app) + " Sent by RideLink.", gen, null);
+        sendTo(app, contacts, who(app) + " needs help. " + where(app) + " Sent by Velin.", gen, null);
         // No answer from the SMS service for a minute counts as not sent.
         main.postDelayed(() -> timeout(gen), 60_000);
     }
@@ -177,7 +177,7 @@ final class Sos {
 
     private static String who(Context c) {
         String n = Prefs.sosName(c);
-        return n.isEmpty() ? "Someone using RideLink" : n;
+        return n.isEmpty() ? "Someone using Velin" : n;
     }
 
     private static String where(Context c) {
@@ -303,7 +303,7 @@ final class Sos {
         one.add(new String[]{"me", number.trim()});
         synchronized (Sos.class) {
             pending.clear();
-            sendTo(c.getApplicationContext(), one, "RideLink test: this is how an alert would look. " + where(c), 0, done);
+            sendTo(c.getApplicationContext(), one, "Velin test: this is how an alert would look. " + where(c), 0, done);
         }
         return true;
     }

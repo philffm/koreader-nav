@@ -1,6 +1,6 @@
 --[[--
-Ride display: shows CoMaps turn-by-turn directions from the phone
-(via the RideLink companion app) as a distraction-free e-ink screen.
+Velin: shows CoMaps turn-by-turn directions from the phone
+(via the Velin companion app) as a distraction-free e-ink screen.
 
 @module koplugin.RideDisplay
 --]]--
@@ -37,6 +37,9 @@ local RideDisplay = WidgetContainer:extend{
 }
 
 function RideDisplay:init()
+    -- If the last run ended in night mode without putting the screen back (a crash or a kill),
+    -- put it back now, so the reader does not stay inverted.
+    UIManager:scheduleIn(2, function() self:recoverNight() end)
     Dispatcher:registerAction("ridedisplay_start", {
         category = "none", event = "StartRideDisplay", title = _("Start ride display"), general = true,
     })
@@ -67,7 +70,7 @@ function RideDisplay:url(path)
     return string.format("http://%s:%d%s", host, port, path or "/state")
 end
 
---- Every request carries the pairing code shown in RideLink.
+--- Every request carries the pairing code shown in Velin.
 function RideDisplay:headers()
     return { ["X-RideLink-Code"] = G_reader_settings:readSetting("ridedisplay_code") or "" }
 end
@@ -94,6 +97,9 @@ function RideDisplay:setNight(dark)
                 light_on = Device:hasFrontlight() and powerd:isFrontlightOn(),
                 intensity = Device:hasFrontlight() and powerd:frontlightIntensity() or nil,
             }
+            -- Written to disk at once, so it survives the reader being killed.
+            G_reader_settings:saveSetting("ridedisplay_before_night", self.before_night)
+            G_reader_settings:flush()
         end
         self.ui:handleEvent(Event:new("SetNightMode", true))
         if Device:hasFrontlight() then
@@ -106,10 +112,22 @@ function RideDisplay:setNight(dark)
     end
 end
 
+--- Undo night mode left over from a run that ended without restoring the screen.
+function RideDisplay:recoverNight()
+    if self.screen or self.before_night then return end
+    local saved = G_reader_settings:readSetting("ridedisplay_before_night")
+    if not saved then return end
+    logger.warn("RideDisplay: the last run ended in night mode; putting the screen back")
+    self.before_night = saved
+    self:restoreDay()
+end
+
 function RideDisplay:restoreDay()
     local before = self.before_night
     if not before then return end
     self.before_night = nil
+    G_reader_settings:delSetting("ridedisplay_before_night")
+    G_reader_settings:flush()
     self.ui:handleEvent(Event:new("SetNightMode", before.night_mode))
     if Device:hasFrontlight() then
         local powerd = Device:getPowerDevice()
@@ -179,17 +197,17 @@ function RideDisplay:fetch()
     socketutil:reset_timeout()
     if headers == nil then
         logger.dbg("RideDisplay: no response from", url, status or code)
-        return nil, _("Can't reach RideLink at ") .. url
+        return nil, _("Can't reach Velin at ") .. url
     end
     if code == 401 then
-        return nil, _("Enter the pairing code from RideLink: menu, Ride display, Pairing code.")
+        return nil, _("Enter the pairing code from Velin: menu, Velin, Pairing code.")
     end
     if code ~= 200 then
-        return nil, _("RideLink answered ") .. tostring(code)
+        return nil, _("Velin answered ") .. tostring(code)
     end
     local ok, state = pcall(JSON.decode, table.concat(sink))
     if not ok or type(state) ~= "table" then
-        return nil, _("RideLink sent data this plugin can't read")
+        return nil, _("Velin sent data this plugin can't read")
     end
     -- "Nothing new since the state we have": keep it (an old phone app never says so).
     if state.same and self.last_state and state.seq == self.last_seq then
@@ -212,7 +230,7 @@ function RideDisplay:localAddress()
     return nil
 end
 
---- Which of these addresses accept a connection on RideLink's port? Tries them all at once.
+--- Which of these addresses accept a connection on Velin's port? Tries them all at once.
 function RideDisplay:openPorts(ips, wait)
     local port = G_reader_settings:readSetting("ridedisplay_port") or DEFAULT_PORT
     local socks, byswitch = {}, {}
@@ -233,7 +251,7 @@ function RideDisplay:openPorts(ips, wait)
     return open
 end
 
---- Is it RideLink at this address? (It answers /state with data, or asks for the pairing code.)
+--- Is it Velin at this address? (It answers /state with data, or asks for the pairing code.)
 function RideDisplay:isRideLink(ip)
     local port = G_reader_settings:readSetting("ridedisplay_port") or DEFAULT_PORT
     local sink = {}
@@ -247,7 +265,7 @@ function RideDisplay:isRideLink(ip)
     return ok and type(state) == "table" and state.v ~= nil
 end
 
---- Look for RideLink on the network this reader is on, and offer to use the address found.
+--- Look for Velin on the network this reader is on, and offer to use the address found.
 -- Only the reader's own /24 network is asked, one port; nothing is sent to the internet.
 function RideDisplay:findPhone(touchmenu_instance)
     if not NetworkMgr:isConnected() then
@@ -263,7 +281,7 @@ function RideDisplay:findPhone(touchmenu_instance)
     local stopped, finished = false, false
     local msg
     msg = InfoMessage:new{
-        text = _("Looking for RideLink…\nChecking this Wi-Fi, port 8765.\nTap to cancel."),
+        text = _("Looking for Velin…\nChecking this Wi-Fi, port 8765.\nTap to cancel."),
         dismissable = true,
         close_callback = function() if not finished then stopped = true end end,
     }
@@ -300,7 +318,7 @@ end
 function RideDisplay:scanResult(found, touchmenu_instance)
     if #found == 1 then
         UIManager:show(ConfirmBox:new{
-            text = _("Found RideLink\n") .. found[1] .. _(" answers.\nUse it as the phone address?\nYour pairing code stays as it is."),
+            text = _("Found Velin\n") .. found[1] .. _(" answers.\nUse it as the phone address?\nYour pairing code stays as it is."),
             ok_text = _("Use it"), cancel_text = _("Not now"),
             ok_callback = function() self:useHost(found[1], touchmenu_instance) end,
         })
@@ -319,7 +337,7 @@ function RideDisplay:scanResult(found, touchmenu_instance)
         { text = _("Enter by hand"), callback = function() UIManager:close(dialog); self:editHost(touchmenu_instance) end },
     }
     dialog = ButtonDialog:new{
-        title = #found == 0 and _("No RideLink found.\nIs RideLink on, and is the phone on this Wi-Fi?")
+        title = #found == 0 and _("No Velin found.\nIs Velin on, and is the phone on this Wi-Fi?")
             or (tostring(#found) .. _(" phones answer.\nTap the one that is yours:")),
         buttons = buttons,
     }
@@ -383,7 +401,7 @@ function RideDisplay:editCode(touchmenu_instance)
     local dialog
     dialog = InputDialog:new{
         title = _("Pairing code"),
-        description = _("The six digits shown in RideLink on the phone."),
+        description = _("The six digits shown in Velin on the phone."),
         input = G_reader_settings:readSetting("ridedisplay_code") or "",
         input_type = "string",
         buttons = {{
@@ -619,7 +637,7 @@ function RideDisplay:installUpdate(info)
         local ok, done, err = pcall(self.install, self, info)
         UIManager:close(msg)
         if ok and done then
-            self:askRestart(_("Updated to ") .. info.version .. _(".\nRestart KOReader to use it.\nIf something is wrong afterwards: Ride display, Undo last update."))
+            self:askRestart(_("Updated to ") .. info.version .. _(".\nRestart KOReader to use it.\nIf something is wrong afterwards: Velin, Undo last update."))
         else
             logger.warn("RideDisplay: update failed", ok and err or done)
             say(_("Update failed: ") .. tostring(ok and err or done) .. _("\nYour version is unchanged."), 8)
@@ -675,7 +693,7 @@ end
 
 function RideDisplay:addToMainMenu(menu_items)
     menu_items.ridedisplay = {
-        text = _("Ride display"),
+        text = _("Velin"),
         sorting_hint = "tools",
         sub_item_table = {
             {
@@ -696,6 +714,11 @@ function RideDisplay:addToMainMenu(menu_items)
                 text = _("Night mode at sunset"),
                 checked_func = function() return G_reader_settings:nilOrTrue("ridedisplay_auto_night") end,
                 callback = function() G_reader_settings:flipNilOrTrue("ridedisplay_auto_night") end,
+            },
+            {
+                text = _("Keep the reader awake while riding"),
+                checked_func = function() return G_reader_settings:nilOrTrue("ridedisplay_keep_awake") end,
+                callback = function() G_reader_settings:flipNilOrTrue("ridedisplay_keep_awake") end,
             },
             {
                 text = _("Rider on the progress line"),

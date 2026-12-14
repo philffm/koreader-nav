@@ -69,7 +69,7 @@ end
 
 --- Text of the "update available" question.
 function Updater.question(info, current)
-    local text = "Ride display " .. info.version .. " is ready. You have " .. current .. "."
+    local text = "Velin " .. info.version .. " is ready. You have " .. current .. "."
     if info.notes and info.notes ~= "" then text = text .. "\n\nNew:\n" .. info.notes end
     return text .. "\n\nNeeds the internet (a few KB). Not while riding."
 end

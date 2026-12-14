@@ -83,12 +83,18 @@ function RideScreen:init()
     self[1] = self:build(self.model)
 
     -- Stay awake for the whole ride.
-    UIManager:preventStandby()
-    self.prev_pause_auto_suspend = PluginShare.pause_auto_suspend
-    PluginShare.pause_auto_suspend = true
+    self.keep_awake = G_reader_settings:nilOrTrue("ridedisplay_keep_awake")
+    if self.keep_awake then
+        UIManager:preventStandby()
+        self.prev_pause_auto_suspend = PluginShare.pause_auto_suspend
+        PluginShare.pause_auto_suspend = true
+    end
 
     self.poll_task = function() self:poll() end
+    self.watch_task = function() self:watch() end
+    self.last_poll_at = os.time()
     UIManager:scheduleIn(0.5, self.poll_task)
+    UIManager:scheduleIn(15, self.watch_task)
 end
 
 function RideScreen:updateDimen()
@@ -118,6 +124,8 @@ function RideScreen:context()
         cheer = self.cheer_until and os.time() < self.cheer_until and self.cheer_text or nil,
         queue_open = self.queue_until ~= nil and os.time() < self.queue_until,
         apps_open = self.apps_until ~= nil and os.time() < self.apps_until,
+        sleep_on = not self.keep_awake,
+        bike_open = self.bike_until ~= nil and os.time() < self.bike_until,
         places_open = self.places_until ~= nil and os.time() < self.places_until,
     }
 end
@@ -144,7 +152,52 @@ function RideScreen:show(model, force_full)
     UIManager:setDirty(self, mode)
 end
 
+--- One round of asking the phone and redrawing. An error anywhere in it is logged with its stack
+-- and the next round is scheduled anyway, so one bad moment can never stop the display for good.
 function RideScreen:poll()
+    self.last_poll_at = os.time()
+    local ok, err = xpcall(function() self:pollOnce() end, debug.traceback)
+    if not ok then
+        logger.warn("RideDisplay: poll failed: " .. tostring(err))
+        UIManager:unschedule(self.poll_task)
+        UIManager:scheduleIn(5, self.poll_task)
+    end
+end
+
+--- Every 15 s: if no round has started for 20 s, say so in the log and start one. Every 5 min a
+-- line saying the display is alive, so a gap in the log means the reader itself was asleep.
+function RideScreen:watch()
+    local ok, err = pcall(self.watchOnce, self)
+    if not ok then logger.warn("RideDisplay: watchdog failed: " .. tostring(err)) end
+    UIManager:scheduleIn(15, self.watch_task)
+end
+
+function RideScreen:watchOnce()
+    local now = os.time()
+    -- The monotonic clock stands still while the device sleeps, the boot clock does not: if only
+    -- the second one moved during a stall, the reader was asleep; if both moved, it was busy.
+    local mono, boot = 0, 0
+    pcall(function()
+        local ktime = require("ui/time")
+        mono = ktime.to_s(ktime.monotonic())
+        boot = ktime.to_s(ktime.boottime())
+    end)
+    if now - (self.last_poll_at or now) > 20 then
+        local gap = self.last_watch_at and (now - self.last_watch_at) or 0
+        local slept = self.last_mono and boot > 0 and ((boot - self.last_boot) - (mono - self.last_mono)) or -1
+        logger.warn(string.format("RideDisplay: polling had stopped for %d s (watchdog itself %d s apart, asleep about %d s), starting it again",
+            now - self.last_poll_at, gap, slept))
+        self:poll()
+    end
+    self.last_watch_at, self.last_mono, self.last_boot = now, mono, boot
+    if now - (self.last_alive_log or 0) >= 300 then
+        self.last_alive_log = now
+        logger.info(string.format("RideDisplay: alive, last poll %d s ago, last answer %s s ago",
+            now - (self.last_poll_at or now), self.last_ok and tostring(now - self.last_ok) or "never"))
+    end
+end
+
+function RideScreen:pollOnce()
     UIManager:unschedule(self.poll_task)
     local ok, state, err = pcall(self.fetch)
     if not ok then
@@ -174,6 +227,16 @@ function RideScreen:poll()
         end
     end
 
+    -- The settings pages stay put; a ride, a call or an alert closes them.
+    if self.settings_page then
+        if model.mode == "message" and not model.call and not model.message then
+            self.model = model
+            UIManager:scheduleIn(state and self.interval or math.max(self.interval, 5), self.poll_task)
+            return
+        end
+        self.settings_page = nil
+    end
+
     -- Night mode follows sunset at the destination; keep the last answer between routes.
     if model.dark ~= nil then self.dark = model.dark end
     if self.dark ~= nil and self.dark ~= self.applied_dark and self.set_night then
@@ -191,7 +254,7 @@ function RideScreen:poll()
         self:show(model, alert)
     end
     -- Kindle's own screensaver timer ignores KOReader's autosuspend pause.
-    if Device:isKindle() and Device.powerd.resetT1Timeout then
+    if self.keep_awake and Device:isKindle() and Device.powerd.resetT1Timeout then
         Device.powerd:resetT1Timeout()
     end
     -- Phone unreachable: back off so blocked requests don't make taps unresponsive.
@@ -247,6 +310,11 @@ function RideScreen:onTapControl(_, ges)
         self:rotate()
     elseif action == "scan" then
         if self.on_scan then self.on_scan() end
+    elseif action == "settings" or (action and action:match("^settings/")) then
+        self:onSettingsTap(action)
+    elseif action == "bike" then
+        self.bike_until = not self.model.bikepick and os.time() + 60 or nil
+        self:poll()
     elseif action == "sos" then
         UIManager:show(InfoMessage:new{ text = "Hold SOS for 3 seconds to send an alert.", timeout = 3 })
     elseif action == "update" then
@@ -288,6 +356,7 @@ function RideScreen:onTapControl(_, ges)
         if action:match("^place/") then self.place_ask = nil end
         if action:match("^save/") then self.pending_skip = self.last_pending end
         if action:match("^app/") then self.apps_until = nil end
+        if action:match("^bike/") then self.bike_until = os.time() + 60 end
         self:sendCommand(action)
     end
     return true
@@ -479,7 +548,8 @@ function RideScreen:buildHeader(header)
     local mic, pin = model.can_open_apps, model.places_button
     local tiles = model.apps_button
     local sos = model.sos_button
-    local n_sq = 2 + (mic and 1 or 0) + (pin and 1 or 0) + (tiles and 1 or 0)
+    local gear = model.settings_button
+    local n_sq = 2 + (mic and 1 or 0) + (pin and 1 or 0) + (tiles and 1 or 0) + (gear and 1 or 0)
     local buttons = HorizontalGroup:new{ align = "center" }
     local x = w - n_sq * h - self.line
     if tiles then
@@ -495,7 +565,11 @@ function RideScreen:buildHeader(header)
         table.insert(buttons, square("pin", "places", x))
         x = x + h
     end
-    if mic then table.insert(buttons, square("mic", "assistant", x)) end
+    if mic then
+        table.insert(buttons, square("mic", "assistant", x))
+        x = x + h
+    end
+    if gear then table.insert(buttons, square("gear", "settings", x)) end
     table.insert(buttons, square("rotate", "rotate", w - 2 * h - self.line))
     table.insert(buttons, HorizontalSpan:new{ width = self.line })
     table.insert(buttons, square("close", "close", w - h))
@@ -1391,6 +1465,29 @@ function RideScreen:buildStatus(model, h, y)
         col = Card:new{ width = w - 2 * self:margin(), height = math.floor(short * 0.3),
             radius = math.floor(short * 0.06), invert = true, child = col }
     end
+    -- "My bike": the chip, and the stations nearby for a shared bike.
+    local chip_h, chip_block = 0, nil
+    if model.bike then
+        local bp, bgap = math.floor(short * 0.06), math.floor(short * 0.03)
+        local ch = math.floor(short * 0.13)
+        local lines = {}
+        for _, text in ipairs(model.bike.near or {}) do
+            lines[#lines + 1] = TextBoxWidget:new{ text = text, face = face(REGULAR, 0.036),
+                width = w - 2 * bp, alignment = "center" }
+        end
+        local lines_h = 0
+        for _, l in ipairs(lines) do lines_h = lines_h + l:getSize().h end
+        chip_h = ch + bgap + lines_h
+        chip_block = { ch = ch, bp = bp, gap = bgap, lines = lines, h = chip_h }
+    end
+    local function chipWidget(x_top)
+        local b = chip_block
+        local label = model.bike.chip .. "  ▾"
+        local g = VerticalGroup:new{ align = "center",
+            self:button(label, w - 2 * b.bp, b.ch, b.bp, x_top, "bike", true) }
+        for _, l in ipairs(b.lines) do table.insert(g, l) end
+        return g
+    end
     if model.scan and not model.places then
         -- No phone found at the saved address: a button to look for it on this network.
         local bp, bh, bgap = math.floor(short * 0.06), math.floor(short * 0.15), math.floor(short * 0.04)
@@ -1401,6 +1498,13 @@ function RideScreen:buildStatus(model, h, y)
             VerticalGroup:new{ align = "center", col, VerticalSpan:new{ width = bgap }, find } }
     end
     if not model.places then
+        if chip_block then
+            local col_h = col:getSize().h
+            local top = y + math.max(0, math.floor((h - (col_h + chip_block.gap + chip_h)) / 2))
+            return CenterContainer:new{ dimen = Geom:new{ w = w, h = h },
+                VerticalGroup:new{ align = "center", col, VerticalSpan:new{ width = chip_block.gap },
+                    chipWidget(top + col_h + chip_block.gap) } }
+        end
         return CenterContainer:new{ dimen = Geom:new{ w = w, h = h }, col }
     end
 
@@ -1412,15 +1516,15 @@ function RideScreen:buildStatus(model, h, y)
     local title_h = col:getSize().h
     local hint
     if not model.can_open_apps then
-        hint = TextBoxWidget:new{ text = "To start routes from here, allow “opening apps” in RideLink.",
+        hint = TextBoxWidget:new{ text = "To start routes from here, allow “opening apps” in Velin.",
             face = face(REGULAR, 0.035), width = w - 2 * pad, alignment = "center" }
     end
     local rows = math.ceil(#model.places / 2)
     local grid_h = rows * bh + (rows - 1) * gap
-    local total = title_h + pad + grid_h + (hint and (pad + hint:getSize().h) or 0)
+    local total = title_h + pad + grid_h + (hint and (pad + hint:getSize().h) or 0) + (chip_block and (chip_h + pad) or 0)
     local top = y + math.max(0, math.floor((h - total) / 2))
     local grid = VerticalGroup:new{ align = "left" }
-    local gy = top + title_h + pad
+    local gy = top + title_h + pad + (chip_block and (chip_h + pad) or 0)
     for r = 1, rows do
         local row = HorizontalGroup:new{ align = "center" }
         for c = 1, 2 do
@@ -1435,7 +1539,12 @@ function RideScreen:buildStatus(model, h, y)
         if r < rows then table.insert(grid, VerticalSpan:new{ width = gap }) end
         gy = gy + bh + gap
     end
-    local all = VerticalGroup:new{ align = "center", col, VerticalSpan:new{ width = pad }, grid }
+    local all = VerticalGroup:new{ align = "center", col, VerticalSpan:new{ width = pad } }
+    if chip_block then
+        table.insert(all, chipWidget(top + title_h + pad))
+        table.insert(all, VerticalSpan:new{ width = pad })
+    end
+    table.insert(all, grid)
     if hint then
         table.insert(all, VerticalSpan:new{ width = pad })
         table.insert(all, hint)
@@ -1446,6 +1555,210 @@ function RideScreen:buildStatus(model, h, y)
         CenterContainer:new{ dimen = Geom:new{ w = w, h = total }, all },
         VerticalSpan:new{ width = math.max(0, h - total - (top - y)) },
     }
+end
+
+-- ---- Settings: big rows in plain words, a keypad for the code and the address ----
+
+local function setting(key) return G_reader_settings:readSetting(key) end
+
+function RideScreen:settingsContent(page)
+    local function toggle(label, sub, key)
+        return { label = label, sub = sub, on = G_reader_settings:nilOrTrue(key), action = "settings/flip/" .. key }
+    end
+    if page == "home" then
+        local okv, version = pcall(require, "rideversion")
+        return "Settings", {
+            { label = "Phone connection", sub = "Address, pairing code, find the phone", action = "settings/go/connection", arrow = true },
+            { label = "Screen", sub = "Night mode, staying awake, rotation", action = "settings/go/screen", arrow = true },
+            toggle("Check for updates daily", "Looks at GitHub once a day", "ridedisplay_update_check"),
+            { label = "About", sub = "Velin for KOReader " .. (okv and tostring(version) or ""), action = nil },
+        }
+    elseif page == "connection" then
+        local reachable = self.last_ok and os.time() - self.last_ok < 15
+        return "Phone connection", {
+            { label = "Status", sub = reachable and "The phone answers" or "No answer from the phone", value = reachable and "OK" or "–" },
+            { label = "Find the phone", sub = "Searches this Wi-Fi for the app", action = "settings/scan", arrow = true },
+            { label = "Phone address", sub = setting("ridedisplay_host") or "Automatic (hotspot)", value = "edit", action = "settings/key/address" },
+            { label = "Pairing code", sub = setting("ridedisplay_code") and "Set" or "Off · only if the app asks for it", value = "edit", action = "settings/key/code" },
+        }
+    elseif page == "screen" then
+        return "Screen", {
+            toggle("Night mode at sunset", "Dark screen and light on after dark", "ridedisplay_auto_night"),
+            toggle("Keep awake while riding", "Applies the next time the display opens", "ridedisplay_keep_awake"),
+            toggle("Start when I join Wi-Fi", "Opens the display when a ride is running", "ridedisplay_auto_open"),
+            { label = "Turn the screen", sub = "A quarter turn, like the rotate button", value = "↻", action = "settings/rotate" },
+        }
+    end
+end
+
+function RideScreen:onSettingsTap(action)
+    local verb, arg = action:match("^settings/(%a+)/?(.*)$")
+    if action == "settings" then
+        self.settings_page, self.settings_stack = "home", {}
+    elseif verb == "back" then
+        if self.settings_page == "keypad" then self.settings_page = self.settings_return or "home"
+        elseif self.settings_page == "home" then self.settings_page = nil
+        else self.settings_page = "home" end
+    elseif verb == "go" then
+        self.settings_page = arg
+    elseif verb == "flip" then
+        G_reader_settings:flipNilOrTrue(arg)
+        if G_reader_settings.flush then G_reader_settings:flush() end
+    elseif verb == "rotate" then
+        self:rotate()
+        return
+    elseif verb == "scan" then
+        self.settings_page = nil
+        self:show(self.model, true)
+        if self.on_scan then self.on_scan() end
+        return
+    elseif verb == "key" then
+        self.settings_return = self.settings_page
+        self.keypad = { key = arg, text = "", title = arg == "code" and "Pairing code" or "Phone address",
+            help = arg == "code" and "The six digits shown in the phone app" or "For example 192.168.0.201" }
+        self.settings_page = "keypad"
+    elseif verb == "press" then
+        local k = self.keypad
+        if arg == "del" then k.text = k.text:sub(1, -2)
+        elseif #k.text < 15 then k.text = k.text .. arg end
+    elseif verb == "save" then
+        local k = self.keypad
+        local name = k.key == "code" and "ridedisplay_code" or "ridedisplay_host"
+        G_reader_settings:saveSetting(name, k.text ~= "" and k.text or nil)
+        if G_reader_settings.flush then G_reader_settings:flush() end
+        self.settings_page = self.settings_return or "connection"
+    end
+    self:show(self.model, true)
+end
+
+function RideScreen:buildSettings()
+    local w, h = self.dimen.w, self.dimen.h
+    local short = math.min(w, h)
+    local pad, gap = math.floor(short * 0.04), math.floor(short * 0.025)
+    local col = VerticalGroup:new{ align = "left" }
+    local used = 0
+    local function add(widget, height) table.insert(col, widget); used = used + height end
+    local head_h = math.floor(short * 0.14)
+    local back = self:button("‹", head_h, head_h, pad, 0, "settings/back", true)
+    local title_text = self.settings_page == "keypad" and self.keypad.title or select(1, self:settingsContent(self.settings_page))
+    local title = TextWidget:new{ text = title_text, face = face(BOLD, 0.06) }
+    add(HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = pad }, back,
+        HorizontalSpan:new{ width = gap }, title }, head_h)
+    add(LineWidget:new{ dimen = Geom:new{ w = w, h = self.line * 2 }, background = BLACK }, self.line * 2)
+
+    if self.settings_page == "keypad" then
+        local k = self.keypad
+        local shown = TextWidget:new{ text = (k.text ~= "" and k.text or "–"), face = face(BOLD, 0.11) }
+        local help = TextWidget:new{ text = k.help, face = face(REGULAR, 0.032), max_width = w - 2 * pad }
+        local top_h = shown:getSize().h + help:getSize().h + 2 * gap
+        add(CenterContainer:new{ dimen = Geom:new{ w = w, h = top_h }, VerticalGroup:new{ align = "center", help, shown } }, top_h)
+        local keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "del" }
+        local foot_h = math.floor(short * 0.14)
+        local kh = math.floor((h - used - foot_h - 2 * gap) / 4) - gap
+        local kw = math.floor((w - 2 * pad - 2 * gap) / 3)
+        for r = 1, 4 do
+            local row = HorizontalGroup:new{ align = "center" }
+            for c = 1, 3 do
+                local key = keys[(r - 1) * 3 + c]
+                if c > 1 then table.insert(row, HorizontalSpan:new{ width = gap }) end
+                table.insert(row, self:button(key == "del" and "Del" or key, kw, kh,
+                    pad + (c - 1) * (kw + gap), used, "settings/press/" .. key, true))
+            end
+            add(CenterContainer:new{ dimen = Geom:new{ w = w, h = kh + gap }, row }, kh + gap)
+        end
+        local half = math.floor((w - 2 * pad - gap) / 2)
+        local fy = h - foot_h
+        add(VerticalSpan:new{ width = math.max(0, fy - used) }, math.max(0, fy - used))
+        add(CenterContainer:new{ dimen = Geom:new{ w = w, h = foot_h }, HorizontalGroup:new{ align = "center",
+            self:button("Cancel", half, foot_h, pad, fy, "settings/back", true),
+            HorizontalSpan:new{ width = gap },
+            self:button("Save", half, foot_h, pad + half + gap, fy, "settings/save", false) } }, foot_h)
+        return col
+    end
+
+    local _, rows = self:settingsContent(self.settings_page)
+    local rh = math.floor(short * 0.17)
+    for _, row in ipairs(rows) do
+        local right
+        if row.on ~= nil then
+            right = Card:new{ width = math.floor(short * 0.17), height = math.floor(short * 0.09), radius = math.floor(short * 0.045),
+                border = self.line * 2, invert = row.on,
+                child = TextWidget:new{ text = row.on and "ON" or "OFF", face = face(BOLD, 0.036) } }
+        elseif row.value then
+            right = TextWidget:new{ text = row.value, face = face(BOLD, 0.045) }
+        elseif row.arrow then
+            right = TextWidget:new{ text = "›", face = face(BOLD, 0.07) }
+        end
+        local right_w = right and right:getSize().w or 0
+        local text_w = w - 2 * pad - right_w - gap
+        local lines = VerticalGroup:new{ align = "left",
+            TextWidget:new{ text = row.label, face = face(BOLD, 0.045), max_width = text_w } }
+        if row.sub then
+            table.insert(lines, TextWidget:new{ text = row.sub, face = face(REGULAR, 0.03), max_width = text_w })
+        end
+        local line_group = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = pad },
+            LeftContainer:new{ dimen = Geom:new{ w = text_w, h = rh }, lines },
+            HorizontalSpan:new{ width = gap } }
+        if right then table.insert(line_group, right) end
+        if row.action then
+            table.insert(self.regions, { x = 0, y = used, w = w, h = rh, action = row.action })
+        end
+        add(line_group, rh)
+        add(LineWidget:new{ dimen = Geom:new{ w = w, h = self.line }, background = BLACK }, self.line)
+    end
+    return col
+end
+
+--- "Riding today": own bike or a shared one, the type of an own bike, remember it for this city.
+function RideScreen:buildBikePick(pick, h, y)
+    local w = self.dimen.w
+    local short = math.min(w, self.dimen.h)
+    local pad, gap = math.floor(short * 0.04), math.floor(short * 0.025)
+    local col = VerticalGroup:new{ align = "center" }
+    local used = 0
+    local function add(widget, height) table.insert(col, widget); used = used + height end
+    local title = TextWidget:new{ text = "Riding today", face = face(BOLD, 0.07) }
+    add(CenterContainer:new{ dimen = Geom:new{ w = w, h = title:getSize().h + pad }, title }, title:getSize().h + pad)
+    -- Own / shared: two big buttons, the chosen one filled.
+    local bh = math.floor(short * 0.17)
+    local half = math.floor((w - 2 * pad - gap) / 2)
+    local row = HorizontalGroup:new{ align = "center" }
+    local shared_label = pick.shared_here and ("Shared" .. (pick.city ~= "" and (" · " .. pick.city) or "")) or "Shared (none near)"
+    table.insert(row, self:button("My bike", half, bh, pad, y + used, "bike/kind/own", pick.kind ~= "own"))
+    table.insert(row, HorizontalSpan:new{ width = gap })
+    table.insert(row, self:button(shared_label, half, bh, pad + half + gap, y + used, "bike/kind/shared", pick.kind ~= "shared"))
+    add(CenterContainer:new{ dimen = Geom:new{ w = w, h = bh + gap }, row }, bh + gap)
+    if pick.kind == "own" then
+        local columns = 3
+        local tile_w = math.floor((w - 2 * pad - (columns - 1) * gap) / columns)
+        local tile_h = math.floor(short * 0.25)
+        for r = 1, 2 do
+            local group = HorizontalGroup:new{ align = "top" }
+            for c = 1, columns do
+                local t = pick.types[(r - 1) * columns + c]
+                if c > 1 then table.insert(group, HorizontalSpan:new{ width = gap }) end
+                table.insert(self.regions, { x = pad + (c - 1) * (tile_w + gap), y = y + used,
+                    w = tile_w, h = tile_h, action = "bike/type/" .. t.id })
+                table.insert(group, Card:new{ width = tile_w, height = tile_h, radius = math.floor(tile_h * 0.2),
+                    border = self.line * (t.on and 4 or 1),
+                    child = VerticalGroup:new{ align = "center",
+                        self:icon(t.icon, math.floor(tile_h * 0.48)),
+                        TextWidget:new{ text = t.name, face = face(BOLD, 0.04), max_width = tile_w - gap } } })
+            end
+            add(CenterContainer:new{ dimen = Geom:new{ w = w, h = tile_h + gap }, group }, tile_h + gap)
+        end
+    elseif pick.shared_here then
+        local rh = math.floor(short * 0.13)
+        add(CenterContainer:new{ dimen = Geom:new{ w = w, h = rh + gap },
+            self:button(pick.remember and ("Remembered for " .. pick.city .. " ✓") or ("Remember for " .. pick.city),
+                w - 2 * pad, rh, pad, y + used, "bike/remember/" .. (pick.remember and "off" or "on"), not pick.remember) }, rh + gap)
+    end
+    local close_h = math.floor(short * 0.14)
+    local rest = math.max(0, h - used - close_h)
+    add(VerticalSpan:new{ width = rest }, rest)
+    add(CenterContainer:new{ dimen = Geom:new{ w = w, h = close_h },
+        self:button("Done", w - 2 * pad, close_h, pad, y + h - close_h, "bike", false) }, close_h)
+    return col
 end
 
 --- The phone has been silent for a while: a black strip says so, and the card shows a dino
@@ -1723,6 +2036,7 @@ end
 
 function RideScreen:build(model)
     self.regions = {}
+    if self.settings_page then return self:buildSettings() end
     if model.mode == "sos" then return self:buildSos(model) end
     local w, h, line = self.dimen.w, self.dimen.h, self.line
     local stack = VerticalGroup:new{ align = "left" }
@@ -1759,6 +2073,8 @@ function RideScreen:build(model)
         table.insert(stack, self:buildDrawer(model, body_h, y))
     elseif model.apps then
         table.insert(stack, self:buildApps(model.apps, body_h, y))
+    elseif model.bikepick then
+        table.insert(stack, self:buildBikePick(model.bikepick, body_h, y))
     elseif model.confirm then
         table.insert(stack, self:buildConfirm(model.confirm, body_h, y))
     elseif model.panel then
@@ -1813,9 +2129,12 @@ function RideScreen:onCloseWidget()
     if self.line_cache and self.line_cache.bb then self.line_cache.bb:free() end
     self.line_cache = {}
     UIManager:unschedule(self.poll_task)
+    UIManager:unschedule(self.watch_task)
     if Screen:getRotationMode() ~= self.orig_rotation then Screen:setRotationMode(self.orig_rotation) end
-    UIManager:allowStandby()
-    PluginShare.pause_auto_suspend = self.prev_pause_auto_suspend
+    if self.keep_awake then
+        UIManager:allowStandby()
+        PluginShare.pause_auto_suspend = self.prev_pause_auto_suspend
+    end
     if self.on_close then self.on_close() end
     UIManager:setDirty(nil, "full")
 end

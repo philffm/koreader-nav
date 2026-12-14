@@ -469,4 +469,18 @@ do
     check("sos feedback on success", NavState.feedback("sos/cancel", true, cd), nil)
 end
 
+do
+    local b = NavState.bikeModel({ kind = "shared", city = "Valencia", type = "city",
+        near = { { name = "Plaza", bikes = 9, free = 3 } } })
+    check("bike chip shared", b.chip, "Shared · Valencia")
+    check("bike near line", b.near[1], "Plaza · 9 bikes, 3 free docks")
+    check("bike chip own", NavState.bikeModel({ kind = "own", type = "gravel" }).chip, "My bike · Gravel")
+    check("bike chip unset", NavState.bikeModel({ kind = "" }).chip, "Which bike?")
+    local m = NavState.model({ status = "idle", bike = { kind = "own", type = "road", shared_here = true, city = "Valencia" } },
+        nil, { bike_open = true })
+    check("bike picker opens", m.bikepick ~= nil and m.bikepick.types[2].on, true)
+    local h = NavState.model(nil, "x", { sleep_on = true }).header
+    check("sleep header", h[#h].text, "Sleep on")
+end
+
 if failures == 0 then print("navstate: all checks passed") else os.exit(1) end

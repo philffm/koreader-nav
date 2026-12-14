@@ -56,7 +56,7 @@ jobs:
           # Title and notes from the commit message, without the code word.
           title=$(printf '%s\n' "$MESSAGE" | head -n1 | sed 's/ *\[release\] *//g')
           printf '%s\n' "$MESSAGE" | tail -n +2 | sed '/^Co-Authored-By:/d;/^Claude-Session:/d;s/\[release\]//g' > notes.md
-          [ -n "$title" ] || title="Ride display $VERSION"
+          [ -n "$title" ] || title="Velin for KOReader $VERSION"
           gh release create "v$VERSION" \
             --target "$GITHUB_SHA" \
             --title "v$VERSION: $title" \

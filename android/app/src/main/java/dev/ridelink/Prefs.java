@@ -134,4 +134,25 @@ final class Prefs {
 
     static boolean sosOffer112(Context c) { return p(c).getBoolean("sos_112", true); }
     static void setSosOffer112(Context c, boolean on) { p(c).edit().putBoolean("sos_112", on).apply(); }
+
+    // ---- My bike ----
+
+    static final String[] BIKE_TYPES = {"city", "road", "gravel", "cargo", "folding", "ebike"};
+
+    /** "own", "shared" or "" (not chosen yet). */
+    static String bikeKind(Context c) { return p(c).getString("bike_kind", ""); }
+    static void setBikeKind(Context c, String v) { p(c).edit().putString("bike_kind", v).apply(); }
+
+    static String bikeType(Context c) { return p(c).getString("bike_type", "city"); }
+    static void setBikeType(Context c, String v) {
+        if (java.util.Arrays.asList(BIKE_TYPES).contains(v)) p(c).edit().putString("bike_type", v).apply();
+    }
+
+    /** Remember the choice per bike share network ("valenbisi" -> "shared"). Off by default per city until set. */
+    static String bikeCity(Context c, String network) { return p(c).getString("bike_city_" + network, ""); }
+    static void setBikeCity(Context c, String network, String kind) {
+        SharedPreferences.Editor e = p(c).edit();
+        if (kind.isEmpty()) e.remove("bike_city_" + network); else e.putString("bike_city_" + network, kind);
+        e.apply();
+    }
 }
