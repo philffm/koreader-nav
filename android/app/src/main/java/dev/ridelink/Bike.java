@@ -48,6 +48,9 @@ final class Bike {
         String net = network;
         if (net != null && !net.isEmpty()) {
             out.put("shared_here", true).put("city", city);
+            JSONArray apps = new JSONArray();
+            for (String[] a : Extras.routeApps(c)) apps.put(new JSONObject().put("id", a[0]).put("name", a[1]));
+            out.put("apps", apps);
             out.put("remember", !Prefs.bikeCity(c, net).isEmpty());
         }
         if (here != null && "shared".equals(kind) && net != null && !net.isEmpty()) near(out, here, net, now);
@@ -132,11 +135,13 @@ final class Bike {
                 if (net != null && !net.isEmpty() && !Prefs.bikeCity(c, net).isEmpty()) Prefs.setBikeCity(c, net, p[1]);
                 return true;
             case "go": {
+                String[] q = p[1].split("/", 2); // "<id>" or "<id>/<app>"
                 JSONArray l = listed;
                 for (int i = 0; i < l.length(); i++) {
                     JSONObject d = l.optJSONObject(i);
-                    if (d != null && d.optString("id").equals(p[1])) {
-                        return Extras.routeTo(c, d.optDouble("lat"), d.optDouble("lon"), d.optString("name"));
+                    if (d != null && d.optString("id").equals(q[0])) {
+                        return Extras.routeTo(c, d.optDouble("lat"), d.optDouble("lon"), d.optString("name"),
+                                q.length > 1 ? q[1] : "");
                     }
                 }
                 return false;

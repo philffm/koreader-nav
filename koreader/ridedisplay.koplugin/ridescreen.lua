@@ -1472,12 +1472,13 @@ function RideScreen:buildStatus(model, h, y)
         local ch = math.floor(short * 0.13)
         local lines, lines_h = {}, 0
         local sh = math.floor(short * 0.12)
+        local label_h = math.floor(short * 0.05)
         for _, st in ipairs(model.bike.near or {}) do
             lines[#lines + 1] = st
-            lines_h = lines_h + sh + bgap
+            lines_h = lines_h + label_h + sh + 2 * bgap
         end
         chip_h = ch + bgap + lines_h
-        chip_block = { ch = ch, bp = bp, gap = bgap, lines = lines, sh = sh, h = chip_h }
+        chip_block = { ch = ch, bp = bp, gap = bgap, lines = lines, sh = sh, label_h = label_h, h = chip_h }
     end
     local function chipWidget(x_top)
         local b = chip_block
@@ -1485,9 +1486,24 @@ function RideScreen:buildStatus(model, h, y)
         local g = VerticalGroup:new{ align = "center",
             self:button(label, w - 2 * b.bp, b.ch, b.bp, x_top, "bike", true) }
         local sy = x_top + b.ch + b.gap
+        local apps = model.bike.apps or {}
         for _, st in ipairs(b.lines) do
+            -- The station and what is there, then one button per map app (or a single "Go").
             table.insert(g, VerticalSpan:new{ width = b.gap })
-            table.insert(g, self:button("Go · " .. st.text, w - 2 * b.bp, b.sh, b.bp, sy, "bike/go/" .. st.id, false))
+            table.insert(g, TextWidget:new{ text = st.text, face = face(REGULAR, 0.036), max_width = w - 2 * b.bp })
+            sy = sy + b.gap + b.label_h
+            local row = HorizontalGroup:new{ align = "center" }
+            local n = math.max(1, #apps)
+            local gap2 = math.floor(b.gap / 2)
+            local bw = math.floor((w - 2 * b.bp - (n - 1) * gap2) / n)
+            for i = 1, n do
+                local app = apps[i]
+                local action = "bike/go/" .. st.id .. (app and ("/" .. app.id) or "")
+                if i > 1 then table.insert(row, HorizontalSpan:new{ width = gap2 }) end
+                table.insert(row, self:button("Go" .. ((app and n > 1) and (" · " .. app.name) or ""), bw, b.sh,
+                    b.bp + (i - 1) * (bw + gap2), sy, action, false))
+            end
+            table.insert(g, row)
             sy = sy + b.sh + b.gap
         end
         return g

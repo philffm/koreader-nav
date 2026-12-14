@@ -50,6 +50,28 @@ final class Extras {
         return best;
     }
 
+    /**
+     * A position taken just now, so the start of a route matches what the map app itself knows
+     * (it asks when they differ). Waits up to `ms`, then falls back to the last known one.
+     */
+    static Location freshLocation(Context c, long ms) {
+        if (!hasLocation(c) || android.os.Build.VERSION.SDK_INT < 30) return lastLocation(c);
+        LocationManager lm = c.getSystemService(LocationManager.class);
+        final Location[] got = new Location[1];
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        android.os.CancellationSignal cancel = new android.os.CancellationSignal();
+        try {
+            String provider = lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER
+                    : LocationManager.NETWORK_PROVIDER;
+            lm.getCurrentLocation(provider, cancel, Runnable::run, l -> { got[0] = l; done.countDown(); });
+            done.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (SecurityException | IllegalArgumentException | InterruptedException ignored) {
+        } finally {
+            cancel.cancel();
+        }
+        return got[0] != null ? got[0] : lastLocation(c);
+    }
+
     // ---- Rain in the next hour ----
 
     private static final long RAIN_EVERY_MS = 10 * 60_000;
@@ -190,7 +212,7 @@ final class Extras {
         if (app.equals("google") || (!app.equals("comaps") && navSource.startsWith(GOOGLE_MAPS)) || (pkg == null && c.getPackageManager().getLaunchIntentForPackage(GOOGLE_MAPS) != null)) {
             return googleRoute(c, lat, lon);
         }
-        Location here = lastLocation(c);
+        Location here = freshLocation(c, 3000);
         if (pkg == null || here == null) {
             Log.w(TAG, "No route: CoMaps " + (pkg != null) + ", location " + (here != null) + ", may open apps " + canOpenApps(c));
             return routeFailed(pkg == null ? "CoMaps is not installed" : "the phone has no location yet; open CoMaps once");

@@ -474,6 +474,7 @@ do
         near = { { id = "a1", name = "Plaza", bikes = 9, free = 3 } } })
     check("bike chip shared", b.chip, "Shared · Valencia")
     check("bike near line", b.near[1].text, "Plaza · 9 bikes, 3 docks")
+    check("bike apps", #NavState.bikeModel({ kind = "shared", apps = { { id = "comaps", name = "CoMaps" } } }).apps, 1)
     check("bike chip own", NavState.bikeModel({ kind = "own", type = "gravel" }).chip, "My bike · Gravel")
     check("bike chip unset", NavState.bikeModel({ kind = "" }).chip, "Which bike?")
     local m = NavState.model({ status = "idle", bike = { kind = "own", type = "road", shared_here = true, city = "Valencia" } },
