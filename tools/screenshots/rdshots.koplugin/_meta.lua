@@ -1,1 +1,1 @@
-return { fullname = "Ride display screenshots", description = "Opens the ride display, saves a screenshot, quits." }
+return { fullname = "Velin screenshots", description = "Opens Velin, saves a screenshot, quits." }

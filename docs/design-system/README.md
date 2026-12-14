@@ -1,4 +1,4 @@
-# RideLink design system
+# Velin design system
 
 One set of tokens for what the e-reader and the Android app look like, so that a new screen, a new colour scheme or a new device (Kobo, ESP32, a colour reader) changes values and not code.
 

@@ -41,7 +41,7 @@ function RideDisplay:init()
     -- put it back now, so the reader does not stay inverted.
     UIManager:scheduleIn(2, function() self:recoverNight() end)
     Dispatcher:registerAction("ridedisplay_start", {
-        category = "none", event = "StartRideDisplay", title = _("Start ride display"), general = true,
+        category = "none", event = "StartRideDisplay", title = _("Start Velin"), general = true,
     })
     self.ui.menu:registerToMainMenu(self)
     self.auto_open_task = function() self:autoOpenCheck() end
@@ -697,7 +697,7 @@ function RideDisplay:addToMainMenu(menu_items)
         sorting_hint = "tools",
         sub_item_table = {
             {
-                text = _("Start ride display"),
+                text = _("Start Velin"),
                 callback = function() self:onStartRideDisplay() end,
             },
             {

@@ -1,4 +1,4 @@
-# Ride display
+# Velin
 
 **Distraction-free bike navigation on an e-ink reader.** Your Android phone stays in your pocket and does the work;
 a Kindle or Kobo on the handlebars shows only what you need while riding: the next turn, your music, who's calling.
@@ -19,8 +19,8 @@ It has two parts:
 
 | | |
 |---|---|
-| **RideLink** (`android/`) | A small Android app. It reads navigation, media, calls and messages on the phone and serves them on the hotspot. |
-| **Ride display** (`koreader/ridedisplay.koplugin/`) | A [KOReader](https://github.com/koreader/koreader) plugin that shows it full screen and sends your taps back. |
+| **Velin** — phone app (`android/`) | A small Android app. It reads navigation, media, calls and messages on the phone and serves them on the hotspot. |
+| **Velin for KOReader** (`koreader/ridedisplay.koplugin/`) | A [KOReader](https://github.com/koreader/koreader) plugin that shows it full screen and sends your taps back. |
 
 ## Screens
 
@@ -53,7 +53,7 @@ It has two parts:
 - **Messages**: sender and first line, Reply with “Riding, call you later”, or dismiss.
 - **Ride Focus**: Do Not Disturb while you navigate, off again a minute after you stop.
 - **Voice assistant**: 🎤 opens the phone's assistant.
-- **Share a destination to RideLink** from CoMaps or Google Maps (place → Share → RideLink). The phone says "Destination noted", the e-reader asks "Ride there?", and a tap opens the route in your navigation app. Google Maps short links are followed once to find the coordinates (only Google's own addresses).
+- **Share a destination to Velin** from CoMaps or Google Maps (place → Share → Velin). The phone says "Destination noted", the e-reader asks "Ride there?", and a tap opens the route in your navigation app. Google Maps short links are followed once to find the coordinates (only Google's own addresses).
 - **Start a route** to a place shown on the e-reader, or to a place you saved. With Google Maps navigating, the route starts there; otherwise in CoMaps.
 
 **While riding**
@@ -63,8 +63,8 @@ It has two parts:
 - **Shops** on the pin button: bakery, supermarket, bike shop, air pump, station. Opening hours aren’t checked.
 - **Elevation profile** with a card before climbs (optional, CoMaps only).
 - **Route line** (CoMaps): your way ahead, large, with places beside it; tap for the big arrow. No street map.
-- **Start Strava** (off by default, switch it on in RideLink → Display): a button next to the arrival time starts a ride recording on the phone. Stop and save in Strava.
-- **App screen** (off by default): pick up to six apps in RideLink → Display, then the tiles button in the top bar opens them on the phone.
+- **Start Strava** (off by default, switch it on in Velin → Display): a button next to the arrival time starts a ride recording on the phone. Stop and save in Strava.
+- **App screen** (off by default): pick up to six apps in Velin → Display, then the tiles button in the top bar opens them on the phone.
 - **Ride to a place**: tap water, café, toilets… (around the arrow, on the route line or in the pin list), confirm, and CoMaps plans the way there.
 - **Little rider** on the progress line: race, folding or cargo bike, handbike, or none (plugin menu).
 - **Docks at the goal**: free docks and bikes at up to three stations, live; tap one to ride there instead.
@@ -75,7 +75,7 @@ It has two parts:
 - **Wind** (“Headwind 22 km/h”) and **daylight** (“Dark in 25 min”).
 - **Ride summary** when navigation ends: distance, time, average speed.
 
-**Your setup** (RideLink’s tabs)
+**Your setup** (Velin’s tabs)
 - **Display**: drag what comes first on the e-reader and switch things off.
 - **Places**: reorder or remove saved places.
 - **Load my area**: keep the places within 10 km (or along your CoMaps route) on the phone.
@@ -86,7 +86,9 @@ It has two parts:
 - **Strava**: ride time and distance while Strava records.
 - **Night mode** at sunset, **rotate** in four directions, **glove buttons**: page-forward = play/pause,
   page-back = next (Kindle Oasis, Kobo Libra and Bluetooth page-turn remotes).
-- **Auto start**: starting a route on the phone starts RideLink, and the reader opens the ride display when it joins the hotspot.
+- **Auto start**: starting a route on the phone starts Velin, and the reader opens Velin when it joins the hotspot.
+- **My bike**: pick your own bike (with its type) or a shared one on the ready screen; the choice is remembered per city. For a shared bike the nearest stations show with a Go button.
+- **Settings on the reader**: the gear on the ready screen opens big pages for the phone connection (with a keypad), night mode, staying awake and rotation.
 - Stays awake while riding; redraws only what changed, with a full e-ink refresh now and then.
 
 ## How it works
@@ -94,15 +96,15 @@ It has two parts:
 ```mermaid
 flowchart LR
   subgraph Phone [Android phone]
-    CM[CoMaps] -- navigation provider --> RL[RideLink]
+    CM[CoMaps] -- navigation provider --> RL[Velin]
     GM[Google Maps / Komoot / OsmAnd] -- notification --> RL
     MS[Music, calls, messages, Strava] -- media session + notifications --> RL
   end
-  RL -- "Wi-Fi hotspot · GET /state (JSON)" --> KO[KOReader + Ride display plugin]
+  RL -- "Wi-Fi hotspot · GET /state (JSON)" --> KO[KOReader + Velin plugin]
   KO -- "POST /media/toggle, /call/answer, /route/0 …" --> RL
 ```
 
-RideLink runs a small HTTP server on port 8765 that only answers devices on the local network.
+Velin runs a small HTTP server on port 8765 that only answers devices on the local network.
 The reader asks for `/state` every 2 seconds; [`protocol/state.example.json`](protocol/state.example.json) shows the format.
 The plugin finds the phone by itself: on a hotspot, the phone is the reader's gateway.
 
@@ -115,49 +117,49 @@ Download both from the [latest release](https://github.com/philffm/koreader-nav/
 `RideLink-x.y.z.apk` for the phone and `ridedisplay.koplugin-x.y.z.zip` for the e-reader.
 
 > **Use your own phone hotspot.** On shared Wi-Fi, anyone could read message previews and press the buttons.
-> If you have to use it, switch on *Pairing code* in RideLink's Ride tab and enter the code on the reader
-> (*Ride display → Pairing code*). The connection is not encrypted either way.
+> If you have to use it, switch on *Pairing code* in Velin's Ride tab and enter the code on the reader
+> (*Velin → Pairing code*). The connection is not encrypted either way.
 
 ### Phone
 
-1. Install CoMaps first, then open the RideLink APK on the phone and allow installing it
+1. Install CoMaps first, then open the Velin APK on the phone and allow installing it
    (Android asks, because it isn't from a store).
-2. Open RideLink and allow:
+2. Open Velin and allow:
    - **CoMaps navigation**: reading directions from CoMaps.
    - **Notification access**: media, calls, messages, Strava, other navigation apps.
      Samsung may call this a *restricted setting* for apps not from a store:
-     Settings → Apps → RideLink → ⋮ → **Allow restricted settings**, then try again.
+     Settings → Apps → Velin → ⋮ → **Allow restricted settings**, then try again.
    - Optional: **Location** (rain warning, starting routes) and **Opening apps** (starting routes, voice assistant).
 3. Turn on the phone's Wi-Fi hotspot.
 
-With **Auto start** on (the default), you never need to open RideLink again: starting a route in CoMaps starts it.
+With **Auto start** on (the default), you never need to open Velin again: starting a route in CoMaps starts it.
 
 ### E-reader
 
 1. Unzip the plugin and copy the `ridedisplay.koplugin` folder into KOReader's `plugins/` folder (on a Kindle: `koreader/plugins/`) and restart KOReader.
 2. Join the phone's hotspot.
-3. Start a route on the phone. The ride display opens by itself, or open it from Tools → **Ride display** → **Start ride display**.
+3. Start a route on the phone. The ride display opens by itself, or open it from Tools → **Velin** → **Start Velin**.
 4. To close: tap **×**, hold anywhere, or press Back.
 
-**Updates:** once a day, when you open the ride display and the reader has internet (not while navigating), the plugin looks for a newer release on GitHub. If there is one, *Ride display → Update* (or the small bar on the Ready screen) asks first, downloads it, checks it against the release's `.sha256` file and keeps the old version for *Undo last update*. Switch the daily look off under *Ride display → Check for updates*.
+**Updates:** once a day, when you open Velin and the reader has internet (not while navigating), the plugin looks for a newer release on GitHub. If there is one, *Velin → Update* (or the small bar on the Ready screen) asks first, downloads it, checks it against the release's `.sha256` file and keeps the old version for *Undo last update*. Switch the daily look off under *Velin → Check for updates*.
 
-On home Wi-Fi instead of a hotspot, enter the phone's address under Ride display → **Phone address** (RideLink shows it).
+On home Wi-Fi instead of a hotspot, enter the phone's address under Velin → **Phone address** (Velin shows it).
 
-**Finding the phone:** if the reader can't reach the phone (new network, new address), *Ride display → Find the phone* or the button on the "No phone" screen asks the reader's own network (one port, the /24 around the reader) which device answers as RideLink. Nothing goes to the internet.
+**Finding the phone:** if the reader can't reach the phone (new network, new address), *Velin → Find the phone* or the button on the "No phone" screen asks the reader's own network (one port, the /24 around the reader) which device answers as Velin. Nothing goes to the internet.
 
 ## Privacy
 
-- Everything stays between your phone and your reader. RideLink has no account, no analytics and no cloud.
+- Everything stays between your phone and your reader. Velin has no account, no analytics and no cloud.
 - The phone's server only answers devices on the local network. Message previews are only sent to the reader on that network.
-- The reader's plugin asks api.github.com once a day for the latest release (GitHub sees the reader's IP address; nothing else is sent). Off under *Ride display → Check for updates*.
+- The reader's plugin asks api.github.com once a day for the latest release (GitHub sees the reader's IP address; nothing else is sent). Off under *Velin → Check for updates*.
 - The rain warning asks [Open-Meteo](https://open-meteo.com) for the forecast, with your location rounded to about 1 km,
   at most every 10 minutes. Without the location permission, it's off.
 - Looked-up places are kept on the phone for two weeks. The public OpenStreetMap servers are sometimes
-  overloaded; RideLink then waits longer between tries.
+  overloaded; Velin then waits longer between tries.
 - The elevation profile is **off by default**. Switched on, points along your route (to about 100 m) go to
   [Open-Meteo](https://open-meteo.com), including roughly where you start and where you’re going.
 - Places on the way are looked up in [OpenStreetMap](https://www.openstreetmap.org) (Overpass API at ovp.dresel.systems, or overpass.private.coffee if that fails) with your location rounded
-  to about 1 km, and free docks at [CityBikes](https://citybik.es). Switch them off in RideLink under “Show on the way”.
+  to about 1 km, and free docks at [CityBikes](https://citybik.es). Switch them off in Velin under “Show on the way”.
 
 - The emergency button is **off until you pick a contact and allow SMS**. Holding SOS on the reader starts a countdown on the phone
   (5 to 15 s, 8 by default). If it runs out, the phone texts your contacts your exact position as an OpenStreetMap link
@@ -188,7 +190,7 @@ python3 tools/mock_server.py --ready        # … not navigating: the Ready scre
 
 **Releasing:** put `[release]` in a commit message on `main`. A GitHub Action then runs the tests and, if the version in `rideversion.lua` has no release yet, publishes it with the plugin zip and checksum (title and notes come from the commit message). The signed APK is added to the release by hand.
 
-Point the plugin at the fake phone with Ride display → Phone address → your computer's address.
+Point the plugin at the fake phone with Velin → Phone address → your computer's address.
 
 **Android app:** `cd android && ./gradlew assembleDebug`. It needs JDK 17 or newer; Android Studio's own works:
 `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"` on macOS.

@@ -287,7 +287,7 @@ public class MainActivity extends AppCompatActivity {
         boolean pairing = Prefs.requirePairing(this);
         String code = pairing ? Prefs.pairingCode(this) : "";
         add(page, row(pairing ? "Pairing code  " + code.substring(0, 3) + " " + code.substring(3) : "Pairing code",
-                pairing ? "On the e-reader: Ride display → Pairing code" : "For shared Wi-Fi. Not needed on your own hotspot.",
+                pairing ? "On the e-reader: Velin → Pairing code" : "For shared Wi-Fi. Not needed on your own hotspot.",
                 null, toggle(pairing, v -> {
                     Prefs.setRequirePairing(this, v);
                     ui.postDelayed(() -> show(0), 200);
@@ -347,7 +347,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void display(LinearLayout page) {
-        label(page, "Show the ride display");
+        label(page, "Show Velin on the e-reader");
         View open = row("On this phone", "Black and white, like the e-reader. Keeps the screen on while open.", null, null, CARD);
         open.setOnClickListener(v -> startActivity(new Intent(this, EpaperActivity.class)));
         add(page, open);
