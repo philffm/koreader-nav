@@ -186,6 +186,8 @@ python3 tools/mock_server.py --gmaps        # … as if Google Maps were navigat
 python3 tools/mock_server.py --ready        # … not navigating: the Ready screen with places
 ```
 
+**Releasing:** put `[release]` in a commit message on `main`. A GitHub Action then runs the tests and, if the version in `rideversion.lua` has no release yet, publishes it with the plugin zip and checksum (title and notes come from the commit message). The signed APK is added to the release by hand.
+
 Point the plugin at the fake phone with Ride display → Phone address → your computer's address.
 
 **Android app:** `cd android && ./gradlew assembleDebug`. It needs JDK 17 or newer; Android Studio's own works:

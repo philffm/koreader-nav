@@ -1,0 +1,66 @@
+# Publishes a release when a commit on main has "[release]" in its message.
+# The version comes from koreader/ridedisplay.koplugin/rideversion.lua; nothing happens if that
+# version already has a release. Builds the plugin zip and its checksum (what the reader's
+# "Update" menu needs). The signed APK is not built here: it is added by hand.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq luajit zip
+          luajit koreader/spec/navstate_test.lua
+
+      - name: Read the version and skip if it is already released
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^return "\(.*\)"$/\1/p' koreader/ridedisplay.koplugin/rideversion.lua)
+          case "$version" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::rideversion.lua has no x.y.z version"; exit 1 ;;
+          esac
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "v$version already has a release, nothing to do"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build the plugin zip and checksum
+        if: steps.v.outputs.skip == 'false'
+        run: tools/release_plugin.sh build/release
+
+      - name: Create the release
+        if: steps.v.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          # Title and notes from the commit message, without the code word.
+          title=$(printf '%s\n' "$MESSAGE" | head -n1 | sed 's/ *\[release\] *//g')
+          printf '%s\n' "$MESSAGE" | tail -n +2 | sed '/^Co-Authored-By:/d;/^Claude-Session:/d;s/\[release\]//g' > notes.md
+          [ -n "$title" ] || title="Ride display $VERSION"
+          gh release create "v$VERSION" \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION: $title" \
+            --notes-file notes.md \
+            --latest \
+            "build/release/ridedisplay.koplugin-$VERSION.zip" \
+            "build/release/ridedisplay.koplugin-$VERSION.zip.sha256"
