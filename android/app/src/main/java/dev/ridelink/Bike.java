@@ -141,7 +141,7 @@ final class Bike {
                     JSONObject d = l.optJSONObject(i);
                     if (d != null && d.optString("id").equals(q[0])) {
                         return Extras.routeTo(c, d.optDouble("lat"), d.optDouble("lon"), d.optString("name"),
-                                q.length > 1 ? q[1] : "");
+                                q.length > 1 ? q[1] : "", true); // on foot: the bike is picked up there
                     }
                 }
                 return false;

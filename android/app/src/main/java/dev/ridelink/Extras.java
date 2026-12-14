@@ -161,10 +161,10 @@ final class Extras {
     static volatile String navSource = "";
 
     /** Start cycling directions to a spot in Google Maps: its own link, from where the rider is. */
-    private static boolean googleRoute(Context c, double lat, double lon) {
+    private static boolean googleRoute(Context c, double lat, double lon, boolean walk) {
         if (c.getPackageManager().getLaunchIntentForPackage(GOOGLE_MAPS) == null) return false;
         Intent i = new Intent(Intent.ACTION_VIEW,
-                Uri.parse(String.format(Locale.ROOT, "google.navigation:q=%.6f,%.6f&mode=b", lat, lon)))
+                Uri.parse(String.format(Locale.ROOT, "google.navigation:q=%.6f,%.6f&mode=%s", lat, lon, walk ? "w" : "b")))
                 .setPackage(GOOGLE_MAPS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             c.startActivity(i);
@@ -204,13 +204,18 @@ final class Extras {
 
     /** As above, in the app the rider picked: "comaps", "google", or "" for the one guiding now. */
     static boolean routeTo(Context c, double lat, double lon, String name, String app) {
+        return routeTo(c, lat, lon, name, app, false);
+    }
+
+    /** `walk`: on foot, as to a bike share station; otherwise by bicycle. */
+    static boolean routeTo(Context c, double lat, double lon, String name, String app, boolean walk) {
         if (!canOpenApps(c)) {
             Log.w(TAG, "No route: may not open apps");
             return routeFailed("allow Display over other apps for Velin");
         }
         String pkg = NavReader.findComaps(c);
         if (app.equals("google") || (!app.equals("comaps") && navSource.startsWith(GOOGLE_MAPS)) || (pkg == null && c.getPackageManager().getLaunchIntentForPackage(GOOGLE_MAPS) != null)) {
-            return googleRoute(c, lat, lon);
+            return googleRoute(c, lat, lon, walk);
         }
         Location here = freshLocation(c, 3000);
         if (pkg == null || here == null) {
@@ -218,8 +223,9 @@ final class Extras {
             return routeFailed(pkg == null ? "CoMaps is not installed" : "the phone has no location yet; open CoMaps once");
         }
         Uri uri = Uri.parse(String.format(Locale.ROOT,
-                "cm://route?sll=%.6f,%.6f&saddr=%s&dll=%.6f,%.6f&daddr=%s&type=bicycle",
-                here.getLatitude(), here.getLongitude(), Uri.encode("My position"), lat, lon, Uri.encode(name)));
+                "cm://route?sll=%.6f,%.6f&saddr=%s&dll=%.6f,%.6f&daddr=%s&type=%s",
+                here.getLatitude(), here.getLongitude(), Uri.encode("My position"), lat, lon, Uri.encode(name),
+                walk ? "pedestrian" : "bicycle"));
         Intent i = new Intent(Intent.ACTION_VIEW, uri).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             c.startActivity(i);

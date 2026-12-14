@@ -1500,7 +1500,7 @@ function RideScreen:buildStatus(model, h, y)
                 local app = apps[i]
                 local action = "bike/go/" .. st.id .. (app and ("/" .. app.id) or "")
                 if i > 1 then table.insert(row, HorizontalSpan:new{ width = gap2 }) end
-                table.insert(row, self:button("Go" .. ((app and n > 1) and (" · " .. app.name) or ""), bw, b.sh,
+                table.insert(row, self:button("Walk" .. ((app and n > 1) and (" · " .. app.name) or ""), bw, b.sh,
                     b.bp + (i - 1) * (bw + gap2), sy, action, false))
             end
             table.insert(g, row)
