@@ -1616,12 +1616,26 @@ function RideScreen:settingsContent(page)
             { label = "Pairing code", sub = setting("ridedisplay_code") and "Set" or "Off · only if the app asks for it", value = "edit", action = "settings/key/code" },
         }
     elseif page == "screen" then
-        return "Screen", {
+        local light = {}
+        if Device:hasFrontlight() then
+            local powerd = Device:getPowerDevice()
+            local okp, level = pcall(powerd.frontlightIntensity, powerd)
+            local on = powerd:isFrontlightOn()
+            light = {
+                { label = "Front light", sub = on and ("Level " .. tostring(okp and level or "?") .. " of " .. tostring(powerd.fl_max or "?")) or "Off",
+                    on = on, action = "settings/light/toggle" },
+                { label = "Brighter", value = "+", action = "settings/light/up" },
+                { label = "Dimmer", value = "–", action = "settings/light/down" },
+            }
+        end
+        local rows = {
             toggle("Night mode at sunset", "Dark screen and light on after dark", "ridedisplay_auto_night"),
             toggle("Keep awake while riding", "Applies the next time the display opens", "ridedisplay_keep_awake"),
             toggle("Start when I join Wi-Fi", "Opens the display when a ride is running", "ridedisplay_auto_open"),
             { label = "Turn the screen", sub = "A quarter turn, like the rotate button", value = "↻", action = "settings/rotate" },
         }
+        for i = #light, 1, -1 do table.insert(rows, 1, light[i]) end
+        return "Screen", rows
     end
 end
 
@@ -1638,6 +1652,15 @@ function RideScreen:onSettingsTap(action)
     elseif verb == "flip" then
         G_reader_settings:flipNilOrTrue(arg)
         if G_reader_settings.flush then G_reader_settings:flush() end
+    elseif verb == "light" then
+        local powerd = Device:getPowerDevice()
+        if arg == "toggle" then
+            powerd:toggleFrontlight()
+        else
+            local step = math.max(1, math.floor((powerd.fl_max or 24) / 12))
+            local level = powerd:frontlightIntensity() + (arg == "up" and step or -step)
+            powerd:setIntensity(math.max(0, math.min(powerd.fl_max or 24, level)))
+        end
     elseif verb == "rotate" then
         self:rotate()
         return
@@ -1711,7 +1734,7 @@ function RideScreen:buildSettings()
     end
 
     local _, rows = self:settingsContent(self.settings_page)
-    local rh = math.floor(short * 0.17)
+    local rh = math.floor(short * 0.145)
     for _, row in ipairs(rows) do
         local right
         if row.on ~= nil then
