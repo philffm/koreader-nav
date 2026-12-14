@@ -69,6 +69,8 @@ function RideScreen:init()
         self.ges_events.HoldPress = { GestureRange:new{ ges = "hold", range = whole } }
         self.ges_events.HoldRelease = { GestureRange:new{ ges = "hold_release", range = whole } }
         self.ges_events.TapControl = { GestureRange:new{ ges = "tap", range = whole } }
+        -- As in KOReader: a swipe up or down along the left edge changes the front light.
+        self.ges_events.EdgeSwipe = { GestureRange:new{ ges = "swipe", range = whole } }
     end
     if Device:hasKeys() then
         self.key_events.Close = { { Device.input.group.Back } }
@@ -383,6 +385,20 @@ function RideScreen:sendCommand(action)
     self:poll() -- show the result right away
     local text = NavState.feedback(action, ok and done == true, self.model)
     if text then UIManager:show(InfoMessage:new{ text = text, timeout = 3 }) end
+end
+
+--- Swipe along the left edge: up for brighter, down for dimmer, a full screen height is the whole range.
+function RideScreen:onEdgeSwipe(_, ges)
+    if not Device:hasFrontlight() or not ges.pos or ges.pos.x > self.dimen.w * 0.12 then return false end
+    local dir = ges.direction
+    if dir ~= "north" and dir ~= "south" then return false end
+    local powerd = Device:getPowerDevice()
+    local max = powerd.fl_max or 24
+    local steps = math.max(1, math.floor((ges.distance or 0) / self.dimen.h * max + 0.5))
+    local level = powerd:frontlightIntensity() + (dir == "north" and steps or -steps)
+    powerd:setIntensity(math.max(0, math.min(max, level)))
+    if level > 0 and not powerd:isFrontlightOn() then powerd:turnOnFrontlight() end
+    return true
 end
 
 function RideScreen:onKeyPlayPause()
