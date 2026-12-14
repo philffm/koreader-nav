@@ -98,6 +98,7 @@ local function baseModel(state, err)
         dist_value = value,
         dist_unit = unit,
         instruction = instruction,
+        street = next_street ~= "" and next_street or str(state.current_street), -- for the "no data" card
         banner = banner,
         cells = {
             { "To go",  str(state.dist_to_target) },
@@ -426,6 +427,37 @@ function NavState.cheer(state, memory)
     return text
 end
 
+--- Seconds without an answer before the screen says so; shorter gaps are ridden through.
+NavState.STALE_AFTER = 20
+
+--- "No data for 24 s" / "No data for 2 min". Steps of 10 s, then whole minutes, so the
+-- screen isn't redrawn at every poll while the phone stays away.
+function NavState.staleLabel(age)
+    age = math.max(0, math.floor(age))
+    if age < 60 then return string.format("No data for %d s", math.floor(age / 10) * 10) end
+    return string.format("No data for %d min", math.floor(age / 60))
+end
+
+--- The last navigation screen, with the phone silent for `age` seconds: no distance and
+-- no arrow (they can't be trusted any more), only the last street and the numbers.
+-- @param last the last model of a working navigation screen
+function NavState.stale(last, age, ctx)
+    local m = {}
+    for k, v in pairs(last) do m[k] = v end
+    for _, k in ipairs({ "call", "message", "docks", "panel", "apps", "drawer", "confirm", "marks", "notes",
+            "path", "map_big", "banner", "profile", "progress", "image", "icon", "dist_value", "dist_unit" }) do
+        m[k] = nil
+    end
+    m.stale = NavState.staleLabel(age)
+    if ctx and ctx.clock and m.header and m.header[1] then
+        local header = {}
+        for i, item in ipairs(m.header) do header[i] = item end
+        header[1] = { text = ctx.clock }
+        m.header = header
+    end
+    return m
+end
+
 function NavState.model(state, err, ctx)
     ctx = ctx or {}
     local model = baseModel(state, err)
@@ -443,6 +475,8 @@ function NavState.model(state, err, ctx)
     -- A cheer takes the header's words for a few seconds.
     if ctx.cheer then header = { { text = ctx.cheer, low = true } } end
     model.header = header
+    -- A newer plugin version is waiting: a small bar on the ready screen, never while riding.
+    if ctx.update and model.mode == "message" and model.title == "Ready" then model.update = ctx.update end
 
     -- Saved places to start a route from, on the "Ready" screen.
     model.can_open_apps = type(state) == "table" and state.can_open_apps == true

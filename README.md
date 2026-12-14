@@ -139,12 +139,15 @@ With **Auto start** on (the default), you never need to open RideLink again: sta
 3. Start a route on the phone. The ride display opens by itself, or open it from Tools → **Ride display** → **Start ride display**.
 4. To close: tap **×**, hold anywhere, or press Back.
 
+**Updates:** once a day, when you open the ride display and the reader has internet (not while navigating), the plugin looks for a newer release on GitHub. If there is one, *Ride display → Update* (or the small bar on the Ready screen) asks first, downloads it, checks it against the release's `.sha256` file and keeps the old version for *Undo last update*. Switch the daily look off under *Ride display → Check for updates*.
+
 On home Wi-Fi instead of a hotspot, enter the phone's address under Ride display → **Phone address** (RideLink shows it).
 
 ## Privacy
 
 - Everything stays between your phone and your reader. RideLink has no account, no analytics and no cloud.
 - The phone's server only answers devices on the local network. Message previews are only sent to the reader on that network.
+- The reader's plugin asks api.github.com once a day for the latest release (GitHub sees the reader's IP address; nothing else is sent). Off under *Ride display → Check for updates*.
 - The rain warning asks [Open-Meteo](https://open-meteo.com) for the forecast, with your location rounded to about 1 km,
   at most every 10 minutes. Without the location permission, it's off.
 - Looked-up places are kept on the phone for two weeks. The public OpenStreetMap servers are sometimes
@@ -168,7 +171,8 @@ Issues and pull requests are welcome.
 ## Develop
 
 ```sh
-luajit koreader/spec/navstate_test.lua      # tests for the display logic
+luajit koreader/spec/navstate_test.lua      # tests for the display logic and the updater
+tools/release_plugin.sh                     # plugin zip + .sha256 for a release (upload both, or the Update menu ignores the release)
 python3 tools/mock_server.py                # a fake phone on :8765: changing turns, a call at 0:20 and a message at 0:40 of every minute
 python3 tools/mock_server.py --gmaps        # … as if Google Maps were navigating
 python3 tools/mock_server.py --ready        # … not navigating: the Ready screen with places

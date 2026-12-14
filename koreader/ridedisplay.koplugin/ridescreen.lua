@@ -108,6 +108,7 @@ function RideScreen:context()
         reader_battery = ok and capacity or nil,
         reader_charging = ok2 and charging or false,
         now = os.time(),
+        update = self.update_version and self.update_version() or nil,
         dock_ask = self.dock_ask_until and os.time() < self.dock_ask_until and self.dock_ask or nil,
         arrow_view = self.arrow_view,
         pending_skip = self.pending_skip,
@@ -148,11 +149,25 @@ function RideScreen:poll()
         logger.warn("RideDisplay: fetch failed", state)
         state, err = nil, "Request failed"
     end
+    if state then self.last_ok = os.time() end
     self.cheers = self.cheers or {}
     local cheer = NavState.cheer(state, self.cheers)
     if cheer then self.cheer_text, self.cheer_until = cheer, os.time() + 10 end
     self.last_pending = state and type(state.pending) == "table" and tostring(state.pending.id) or nil
     local model = NavState.model(state, err, self:context())
+
+    -- The phone stays silent in the middle of a ride: a short gap changes nothing, a longer one
+    -- says so, with no arrow and distance that could be taken for live.
+    if state then
+        self.last_nav = model.mode == "nav" and not model.stale and model or nil
+    elseif self.last_nav and self.last_ok then
+        local age = os.time() - self.last_ok
+        if age < NavState.STALE_AFTER then
+            model = self.model
+        else
+            model = NavState.stale(self.last_nav, age, self:context())
+        end
+    end
 
     -- Night mode follows sunset at the destination; keep the last answer between routes.
     if model.dark ~= nil then self.dark = model.dark end
@@ -164,6 +179,7 @@ function RideScreen:poll()
         -- A new call or message: flash the whole screen so it's noticed. Also when a
         -- route starts or ends, so e-ink keeps no shadow of the old screen.
         local alert = model.mode ~= self.model.mode
+            or (model.stale ~= nil) ~= (self.model.stale ~= nil)
             or (model.call and not self.model.call)
             or (model.message and (not self.model.message or self.model.message.id ~= model.message.id))
         self:show(model, alert)
@@ -185,6 +201,8 @@ function RideScreen:onTapControl(_, ges)
         self:onClose()
     elseif action == "rotate" then
         self:rotate()
+    elseif action == "update" then
+        if self.on_update then self.on_update() end
     elseif action and action:match("^dockask/") then
         -- Ask first: going to a dock replaces the route.
         self.dock_ask, self.dock_ask_until = action:sub(9), os.time() + 20
@@ -303,6 +321,36 @@ end
 
 function Card:free()
     if self.child and self.child.free then self.child:free() end
+end
+
+-- Pixel pictures for the "no data" card: the dino that stands in Chrome's offline page, and a cactus.
+local DINO = { "..........#######", "..........##.#####", "..........#######.", "..........#######.",
+    "..........####...", "#........#####...", "#.......######...", "##.....#######.#.", "###...#########..",
+    "####.##########..", ".###############.", "..#############..", "...###########...", "....#########....",
+    "......###.##.....", "......##...#.....", "......#....#.....", "......##...##...." }
+local CACTUS = { "...##...", ".#.##.#.", ".#.##.#.", ".#.##.#.", ".#.##.#.", ".###..#.", "...####.",
+    "...##...", "...##...", "...##...", "...##...", "...##..." }
+
+-- A picture of black squares, `scale` pixels each.
+local Sprite = Widget:extend{ rows = nil, scale = 4 }
+
+function Sprite:getSize()
+    return Geom:new{ w = #self.rows[1] * self.scale, h = #self.rows * self.scale }
+end
+
+function Sprite:paintTo(bb, x, y)
+    local s = self.scale
+    for r, row in ipairs(self.rows) do
+        local from
+        for c = 1, #row + 1 do
+            local on = row:sub(c, c) == "#"
+            if on and not from then from = c end
+            if not on and from then
+                bb:paintRect(x + (from - 1) * s, y + (r - 1) * s, (c - from) * s, s, BLACK)
+                from = nil
+            end
+        end
+    end
 end
 
 local function hline(w, thickness)
@@ -1332,6 +1380,37 @@ function RideScreen:buildStatus(model, h, y)
     }
 end
 
+--- The phone has been silent for a while: a black strip says so, and the card shows a dino
+-- and the last street instead of the arrow and the distance. The numbers stay below.
+function RideScreen:buildStale(model, h, y)
+    local w = self.dimen.w
+    local short = math.min(w, self.dimen.h)
+    local m = self:margin()
+    local strip_h = math.floor(short * 0.15)
+    local stats = self:statsCard(model.cells, strip_h, nil, nil)
+
+    local bar_text = TextWidget:new{ text = model.stale .. " · may be out of date", face = face(BOLD, 0.04),
+        fgcolor = WHITE, max_width = w - 2 * m }
+    local bar_h = math.floor(short * 0.085)
+    local bar = FrameContainer:new{ background = BLACK, bordersize = 0, padding = 0, margin = 0,
+        CenterContainer:new{ dimen = Geom:new{ w = w, h = bar_h }, bar_text } }
+
+    local card_h = h - bar_h - strip_h
+    local scale = math.max(2, math.floor(math.min(short * 0.22, card_h * 0.4) / #DINO))
+    local sprites = HorizontalGroup:new{ align = "bottom",
+        Sprite:new{ rows = DINO, scale = scale }, HorizontalSpan:new{ width = scale * 2 },
+        Sprite:new{ rows = CACTUS, scale = scale } }
+    local street = TextBoxWidget:new{ text = (model.street or "") ~= "" and model.street or model.instruction or "",
+        face = face(BOLD, 0.07), bold = true, width = math.floor(w * 0.8), alignment = "center" }
+    local content = VerticalGroup:new{ align = "center", sprites,
+        VerticalSpan:new{ width = math.floor(short * 0.04) }, street }
+    local card = CenterContainer:new{ dimen = Geom:new{ w = w, h = card_h },
+        Card:new{ width = w - 2 * m, height = card_h - m, radius = math.floor(short * 0.06),
+            border = self.line * 2, invert = false, child = content } }
+
+    return VerticalGroup:new{ align = "center", bar, card, stats }
+end
+
 function RideScreen:buildNav(model, h, compact, y)
     local w = self.dimen.w
     local landscape = w > h * 1.2
@@ -1528,7 +1607,9 @@ function RideScreen:build(model)
         msg_h = msg_h + line
     end
 
-    local body_h = h - y - msg_h - row_h
+    -- A new plugin version is waiting (ready screen only): a thin bar above the controls.
+    local update_h = model.update and math.floor(math.min(w, h) * 0.12) or 0
+    local body_h = h - y - msg_h - row_h - update_h
     if model.drawer then
         table.insert(stack, self:buildDrawer(model, body_h, y))
     elseif model.apps then
@@ -1539,12 +1620,24 @@ function RideScreen:build(model)
         table.insert(stack, self:buildPanel(model.panel, body_h, y))
     elseif model.map_big and not model.docks then
         table.insert(stack, self:buildMap(model, body_h, y))
+    elseif model.stale then
+        table.insert(stack, self:buildStale(model, body_h, y))
     elseif model.mode == "nav" then
         table.insert(stack, self:buildNav(model, body_h, model.call ~= nil, y))
     else
         table.insert(stack, self:buildStatus(model, body_h, y))
     end
 
+    if model.update then
+        local top = y + body_h
+        table.insert(self.regions, { x = 0, y = top, w = w, h = update_h, action = "update" })
+        local label = TextWidget:new{ text = "Update " .. model.update .. " available", face = face(BOLD, 0.042) }
+        local pill = FrameContainer:new{ bordersize = self.line * 2, radius = math.floor(update_h * 0.3),
+            padding = math.floor(update_h * 0.1), margin = 0,
+            TextWidget:new{ text = "Update", face = face(BOLD, 0.042) } }
+        table.insert(stack, CenterContainer:new{ dimen = Geom:new{ w = w, h = update_h },
+            HorizontalGroup:new{ align = "center", label, HorizontalSpan:new{ width = math.floor(w * 0.05) }, pill } })
+    end
     if msg_widget then
         table.insert(stack, hline(w, line))
         table.insert(stack, msg_widget)

@@ -21,8 +21,11 @@ local logger = require("logger")
 local ltn12 = require("ltn12")
 local socket = require("socket")
 local socketutil = require("socketutil")
+local ConfirmBox = require("ui/widget/confirmbox")
 local NavState = require("navstate")
 local RideScreen = require("ridescreen")
+local Updater = require("rideupdater")
+local VERSION = require("rideversion")
 local _ = require("gettext")
 
 local DEFAULT_PORT = 8765
@@ -205,12 +208,23 @@ function RideDisplay:onStartRideDisplay()
             image_file = function(path) return self:imageFile(path) end,
             icons_dir = self.path .. "/icons",
             interval = G_reader_settings:readSetting("ridedisplay_interval") or 2,
+            update_version = function()
+                local info = self:knownUpdate()
+                return info and info.version or nil
+            end,
+            on_update = function() self:updateFlow() end,
             on_close = function()
                 self.screen = nil
                 self:restoreDay()
             end,
         }
         UIManager:show(self.screen, "full")
+        -- Once a day, a few seconds after opening and only when not navigating, look for a new version.
+        UIManager:scheduleIn(8, function()
+            if self.screen and not self:riding() and G_reader_settings:nilOrTrue("ridedisplay_update_check") then
+                pcall(self.checkUpdate, self, false)
+            end
+        end)
     end)
     return true
 end
@@ -286,6 +300,250 @@ function RideDisplay:riderMenu()
     return items
 end
 
+-- ---------------------------------------------------------------- updates from GitHub
+
+local CERT_FILES = {
+    "/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/certs/ca-bundle.crt", "/etc/ssl/cert.pem",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+}
+
+--- The certificate bundle used to check GitHub's identity, or nil.
+function RideDisplay:certFile()
+    local dir = lfs.currentdir()
+    local list = { dir .. "/data/ca-bundle.crt", dir .. "/ssl/certs/ca-bundle.crt", dir .. "/ca-bundle.crt" }
+    for _i, path in ipairs(CERT_FILES) do list[#list + 1] = path end
+    for _i, path in ipairs(list) do
+        if lfs.attributes(path, "mode") == "file" then return path end
+    end
+end
+
+local function githubHost(url)
+    local host = url:match("^https://([^/:]+)")
+    return host and (host == "github.com" or host:match("%.github%.com$") or host:match("%.githubusercontent%.com$")
+        or host == "githubusercontent.com" or host == "api.github.com") and true or false
+end
+
+--- GET over HTTPS with the certificate checked, following GitHub's redirects by hand.
+-- Returns the body, or nil and a short reason.
+function RideDisplay:get(url, max_bytes)
+    local cert = self:certFile()
+    if not cert then return nil, _("no certificates to check GitHub with") end
+    local https = require("ssl.https")
+    for _hop = 1, 5 do
+        if not githubHost(url) then return nil, _("unexpected address") end
+        local sink = {}
+        socketutil:set_timeout(5, 30)
+        local ok, code, headers = pcall(function()
+            return socket.skip(1, https.request{ url = url, sink = ltn12.sink.table(sink), redirect = false,
+                headers = { ["User-Agent"] = "RideDisplay/" .. VERSION },
+                verify = "peer", cafile = cert })
+        end)
+        socketutil:reset_timeout()
+        if not ok or headers == nil then
+            logger.warn("RideDisplay: update request failed", url, ok and code or headers)
+            return nil, _("no connection")
+        end
+        if code == 301 or code == 302 or code == 303 or code == 307 or code == 308 then
+            url = headers.location or ""
+        elseif code == 200 then
+            local body = table.concat(sink)
+            if #body > max_bytes then return nil, _("file too large") end
+            return body
+        else
+            return nil, _("GitHub answered ") .. tostring(code)
+        end
+    end
+    return nil, _("too many redirects")
+end
+
+--- Look for a newer release, at most once a day unless `force`. Returns the update's
+-- info table, nil when there is none, or nil and a reason when the look failed.
+function RideDisplay:checkUpdate(force)
+    local last = G_reader_settings:readSetting("ridedisplay_update_checked")
+    if not force and not Updater.due(last, os.time()) then
+        return G_reader_settings:readSetting("ridedisplay_update")
+    end
+    if not NetworkMgr:isConnected() then return nil, _("no connection") end
+    local body, err = self:get(Updater.API_URL, 256 * 1024)
+    if not body then
+        -- Try again in an hour, not at every start (the phone's hotspot often has no internet).
+        G_reader_settings:saveSetting("ridedisplay_update_checked", os.time() - Updater.CHECK_EVERY + Updater.RETRY_AFTER)
+        return nil, err
+    end
+    local ok, release = pcall(JSON.decode, body)
+    local info = ok and Updater.pick(release) or nil
+    if info and not Updater.newer(info.version, VERSION) then info = nil end
+    G_reader_settings:saveSetting("ridedisplay_update_checked", os.time())
+    G_reader_settings:saveSetting("ridedisplay_update", info)
+    return info
+end
+
+--- The newest version known to be available, without asking the internet.
+function RideDisplay:knownUpdate()
+    local info = G_reader_settings:readSetting("ridedisplay_update")
+    if info and Updater.newer(info.version, VERSION) then return info end
+end
+
+function RideDisplay:riding()
+    return self.screen and self.screen.model and self.screen.model.mode == "nav"
+end
+
+local function say(text, seconds)
+    UIManager:show(InfoMessage:new{ text = text, timeout = seconds or 5 })
+end
+
+local function pluginParent(path) return (path:gsub("/[^/]+/?$", "")) end
+
+--- Download, check and put in place. Returns true, or nil and a reason. The running version
+-- is only touched at the very end, by two renames; the old one stays as ".prev" for Undo.
+function RideDisplay:install(info)
+    local ffiutil = require("ffi/util")
+    local sha2 = require("ffi/sha2")
+    -- The checksum routine must be right before anything is trusted to it.
+    if sha2.sha256("abc") ~= "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" then
+        return nil, _("checksum routine unavailable")
+    end
+    local zip, err = self:get(info.zip_url, 3 * 1024 * 1024)
+    if not zip then return nil, err end
+    local sum_text, err2 = self:get(info.sha_url, 1024)
+    if not sum_text then return nil, err2 end
+    local want = Updater.checksum(sum_text)
+    if not want then return nil, _("checksum file unreadable") end
+    if sha2.sha256(zip) ~= want then return nil, _("the download does not match its checksum") end
+
+    local cache = DataStorage:getDataDir() .. "/cache"
+    lfs.mkdir(cache)
+    local zip_file = cache .. "/ridedisplay_update.zip"
+    local f = io.open(zip_file, "wb")
+    if not f then return nil, _("can't write the download") end
+    f:write(zip)
+    f:close()
+
+    local parent = pluginParent(self.path)
+    local fresh = parent .. "/ridedisplay.koplugin.new"
+    local prev = parent .. "/ridedisplay.koplugin.prev"
+    if lfs.attributes(fresh, "mode") then ffiutil.purgeDir(fresh) end
+    lfs.mkdir(fresh)
+
+    local Archiver = require("ffi/archiver")
+    local reader = Archiver.Reader:new()
+    if not reader:open(zip_file) then return nil, _("can't open the download") end
+    local count = 0
+    for entry in reader:iterate() do
+        local rel = Updater.safePath(entry.path)
+        if rel and entry.mode == "file" then
+            -- Make the folders on the way, then write the file.
+            local so_far = fresh
+            for part in rel:gmatch("([^/]+)/") do
+                so_far = so_far .. "/" .. part
+                lfs.mkdir(so_far)
+            end
+            if not reader:extractToPath(entry.index, fresh .. "/" .. rel) then
+                reader:close()
+                ffiutil.purgeDir(fresh)
+                return nil, _("can't unpack the download")
+            end
+            count = count + 1
+        end
+    end
+    reader:close()
+    os.remove(zip_file)
+
+    -- What came out must be a plugin of the version that was announced.
+    local vf = io.open(fresh .. "/rideversion.lua", "r")
+    local got = vf and vf:read("*a"):match('"(%d+%.%d+%.%d+)"')
+    if vf then vf:close() end
+    if count == 0 or got ~= info.version or lfs.attributes(fresh .. "/main.lua", "mode") ~= "file"
+        or lfs.attributes(fresh .. "/_meta.lua", "mode") ~= "file" then
+        ffiutil.purgeDir(fresh)
+        return nil, _("the download is not the announced version")
+    end
+
+    if lfs.attributes(prev, "mode") then ffiutil.purgeDir(prev) end
+    if not os.rename(self.path, prev) then
+        ffiutil.purgeDir(fresh)
+        return nil, _("can't replace the old version")
+    end
+    if not os.rename(fresh, self.path) then
+        os.rename(prev, self.path) -- put the old one back
+        return nil, _("can't put the new version in place")
+    end
+    G_reader_settings:saveSetting("ridedisplay_update", nil)
+    return true
+end
+
+--- Asks to restart KOReader, which is what loads the new code.
+function RideDisplay:askRestart(text)
+    UIManager:show(ConfirmBox:new{
+        text = text,
+        ok_text = _("Restart now"),
+        cancel_text = _("Later"),
+        ok_callback = function() UIManager:restartKOReader() end,
+    })
+end
+
+function RideDisplay:installUpdate(info)
+    local msg = InfoMessage:new{ text = _("Updating…\nDownloading and checking the file") }
+    UIManager:show(msg)
+    UIManager:forceRePaint()
+    UIManager:nextTick(function()
+        local ok, done, err = pcall(self.install, self, info)
+        UIManager:close(msg)
+        if ok and done then
+            self:askRestart(_("Updated to ") .. info.version .. _(".\nRestart KOReader to use it.\nIf something is wrong afterwards: Ride display, Undo last update."))
+        else
+            logger.warn("RideDisplay: update failed", ok and err or done)
+            say(_("Update failed: ") .. tostring(ok and err or done) .. _("\nYour version is unchanged."), 8)
+        end
+    end)
+end
+
+--- The "Update" entry (menu, or the hint on the ready screen): look, ask, install.
+function RideDisplay:updateFlow()
+    if self:riding() then
+        say(_("Not while navigating. Update when you have stopped."))
+        return
+    end
+    NetworkMgr:runWhenConnected(function()
+        local info = self:knownUpdate()
+        if not info then
+            local fresh, err = self:checkUpdate(true)
+            if not fresh and err then say(_("Can't look for updates: ") .. err); return end
+            info = fresh
+        end
+        if not info then
+            say(_("You have the latest version: ") .. VERSION)
+            return
+        end
+        UIManager:show(ConfirmBox:new{
+            text = Updater.question(info, VERSION),
+            ok_text = _("Update now"),
+            cancel_text = _("Later"),
+            ok_callback = function() self:installUpdate(info) end,
+        })
+    end)
+end
+
+--- Back to the version before the last update.
+function RideDisplay:undoUpdate()
+    local ffiutil = require("ffi/util")
+    local parent = pluginParent(self.path)
+    local prev, spare = parent .. "/ridedisplay.koplugin.prev", parent .. "/ridedisplay.koplugin.spare"
+    if lfs.attributes(prev, "mode") ~= "directory" then say(_("No earlier version kept.")); return end
+    if lfs.attributes(spare, "mode") then ffiutil.purgeDir(spare) end
+    if os.rename(self.path, spare) and os.rename(prev, self.path) then
+        os.rename(spare, prev) -- the one we left is now the "earlier" one
+        self:askRestart(_("Back to the earlier version.\nRestart KOReader to use it."))
+    else
+        if lfs.attributes(spare, "mode") and not lfs.attributes(self.path, "mode") then os.rename(spare, self.path) end
+        say(_("Undo failed. Nothing was changed."))
+    end
+end
+
+function RideDisplay:hasEarlierVersion()
+    return lfs.attributes(pluginParent(self.path) .. "/ridedisplay.koplugin.prev", "mode") == "directory"
+end
+
 function RideDisplay:addToMainMenu(menu_items)
     menu_items.ridedisplay = {
         text = _("Ride display"),
@@ -328,6 +586,28 @@ function RideDisplay:addToMainMenu(menu_items)
                 end,
                 keep_menu_open = true,
                 callback = function(touchmenu_instance) self:editHost(touchmenu_instance) end,
+            },
+            {
+                text = _("Check for updates daily"),
+                checked_func = function() return G_reader_settings:nilOrTrue("ridedisplay_update_check") end,
+                callback = function() G_reader_settings:flipNilOrTrue("ridedisplay_update_check") end,
+            },
+            {
+                text_func = function()
+                    local info = self:knownUpdate()
+                    return _("Update: ") .. (info and (info.version .. _(" available")) or VERSION)
+                end,
+                keep_menu_open = true,
+                callback = function(touchmenu_instance)
+                    self:updateFlow()
+                    if touchmenu_instance then touchmenu_instance:updateItems() end
+                end,
+            },
+            {
+                text = _("Undo last update"),
+                enabled_func = function() return self:hasEarlierVersion() end,
+                keep_menu_open = true,
+                callback = function() self:undoUpdate() end,
             },
         },
     }

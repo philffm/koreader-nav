@@ -366,4 +366,68 @@ do
     check("pending when idle", idle.confirm and idle.confirm.decline, "Not now")
 end
 
+-- The phone goes silent mid-ride: the last street stays, arrow and distance go.
+do
+    local live = NavState.model({ v = 1, status = "navigating", turn = "TURN_LEFT", dist_to_turn = "350 m",
+        next_street = "Kastanienallee", dist_to_target = "13.8 km", eta = "00:22" }, nil, { clock = "18:49", now = 1 })
+    check("live street", live.street, "Kastanienallee")
+    local stale = NavState.stale(live, 24, { clock = "18:50" })
+    check("stale label", stale.stale, "No data for 20 s")
+    check("stale keeps street", stale.street, "Kastanienallee")
+    check("stale drops distance", stale.dist_value, nil)
+    check("stale drops arrow", stale.icon, nil)
+    check("stale keeps numbers", stale.cells and stale.cells[1][2], "13.8 km")
+    check("stale new clock", stale.header[1].text, "18:50")
+    check("live untouched", live.dist_value, "350")
+    check("stale label minutes", NavState.staleLabel(135), "No data for 2 min")
+    check("stale differs from live", NavState.same(stale, live), false)
+    check("stale steps of 10 s", NavState.same(stale, NavState.stale(live, 29, { clock = "18:50" })), true)
+end
+
+-- Updates from GitHub: which release counts, and what is trusted.
+do
+    package.path = "koreader/ridedisplay.koplugin/?.lua;" .. package.path
+    local Updater = require("rideupdater")
+    local base = Updater.DOWNLOAD_PREFIX .. "v0.2.0/"
+    local release = { tag_name = "v0.2.0", body = "## New\n- **Stale** screen with the dino\n- Steadier map\nOther text",
+        assets = {
+            { name = "RideLink-0.2.0.apk", browser_download_url = base .. "RideLink-0.2.0.apk" },
+            { name = "ridedisplay.koplugin-0.2.0.zip", browser_download_url = base .. "ridedisplay.koplugin-0.2.0.zip" },
+            { name = "ridedisplay.koplugin-0.2.0.zip.sha256", browser_download_url = base .. "ridedisplay.koplugin-0.2.0.zip.sha256" },
+        } }
+    local info = Updater.pick(release)
+    check("pick version", info and info.version, "0.2.0")
+    check("pick zip", info and info.zip_url, base .. "ridedisplay.koplugin-0.2.0.zip")
+    check("pick notes", info and info.notes, "Stale screen with the dino\nSteadier map")
+    check("newer", Updater.newer("0.2.0", "0.1.9"), true)
+    check("newer minor", Updater.newer("0.10.0", "0.9.5"), true)
+    check("not newer", Updater.newer("0.1.1", "0.1.1"), false)
+    check("older", Updater.newer("0.1.0", "0.1.1"), false)
+    check("tag with v", Updater.newer("v0.1.2", "0.1.1"), true)
+    check("garbage version", Updater.newer("latest", "0.1.1"), false)
+    -- A release without the checksum file, from another place, or with a mismatched tag is not used.
+    local nosum = { tag_name = "v0.2.0", assets = { release.assets[2] } }
+    check("no checksum", Updater.pick(nosum), nil)
+    local foreign = { tag_name = "v0.2.0", assets = {
+        { name = "ridedisplay.koplugin-0.2.0.zip", browser_download_url = "https://evil.example/ridedisplay.koplugin-0.2.0.zip" },
+        release.assets[3] } }
+    check("foreign host", Updater.pick(foreign), nil)
+    local mismatch = { tag_name = "v0.3.0", assets = release.assets }
+    check("tag mismatch", Updater.pick(mismatch), nil)
+    check("draft", Updater.pick({ draft = true, tag_name = "v0.2.0", assets = release.assets }), nil)
+    check("checksum file", Updater.checksum("BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD  ridedisplay.koplugin-0.2.0.zip\n"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    check("checksum short", Updater.checksum("abc"), nil)
+    check("safe path", Updater.safePath("ridedisplay.koplugin/icons/a.svg"), "icons/a.svg")
+    check("path up", Updater.safePath("ridedisplay.koplugin/../x"), nil)
+    check("path absolute", Updater.safePath("/etc/passwd"), nil)
+    check("path elsewhere", Updater.safePath("other/x"), nil)
+    check("due first", Updater.due(nil, 1000), true)
+    check("not due", Updater.due(1000, 1000 + 3600), false)
+    check("due after a day", Updater.due(1000, 1000 + 86400), true)
+    check("update hint ready", NavState.model({ v = 1, status = "idle" }, nil, { now = 1, update = "0.2.0" }).update, "0.2.0")
+    check("no update hint while riding", NavState.model({ v = 1, status = "navigating", turn = "TURN_LEFT", dist_to_turn = "1 m" }, nil,
+        { now = 1, update = "0.2.0" }).update, nil)
+end
+
 if failures == 0 then print("navstate: all checks passed") else os.exit(1) end
