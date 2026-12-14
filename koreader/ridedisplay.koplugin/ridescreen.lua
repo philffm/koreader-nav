@@ -2056,7 +2056,11 @@ end
 
 function RideScreen:build(model)
     self.regions = {}
-    if self.settings_page then return self:buildSettings() end
+    if self.settings_page then
+        -- A white sheet over the whole screen: the pages draw no background of their own.
+        return FrameContainer:new{ dimen = self.dimen:copy(), background = WHITE, bordersize = 0, padding = 0,
+            margin = 0, self:buildSettings() }
+    end
     if model.mode == "sos" then return self:buildSos(model) end
     local w, h, line = self.dimen.w, self.dimen.h, self.line
     local stack = VerticalGroup:new{ align = "left" }
