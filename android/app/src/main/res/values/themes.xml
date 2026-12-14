@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.RideLink" parent="Theme.Material3.Light.NoActionBar">
+    <style name="Theme.Velin" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">#006a60</item>
         <item name="colorOnPrimary">#ffffff</item>
         <item name="colorPrimaryContainer">#9ef2e4</item>

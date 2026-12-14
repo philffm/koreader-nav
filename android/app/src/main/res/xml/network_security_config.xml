@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Plain http only to this phone itself: the e-paper screen talks to RideLink's own server. -->
+<!-- Plain http only to this phone itself: the e-paper screen talks to Velin's own server. -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">127.0.0.1</domain>

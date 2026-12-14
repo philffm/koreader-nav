@@ -149,7 +149,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void show(int which) {
         tab = which;
-        heading.setText(new String[]{"RideLink", "On the e-reader", "Places", "Backup", "Emergency"}[which]);
+        heading.setText(new String[]{"Velin", "On the e-reader", "Places", "Backup", "Emergency"}[which]);
         View old = content.getChildAt(0);
         int scroll = old instanceof ScrollView && Integer.valueOf(which).equals(old.getTag()) ? old.getScrollY() : 0;
         content.removeAllViews();
