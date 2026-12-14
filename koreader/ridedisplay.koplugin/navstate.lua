@@ -201,6 +201,10 @@ function NavState.feedback(action, ok, model)
         return ok and ("Opening " .. (row and row.name or "the app") .. " on your phone.")
             or "The phone couldn't open the app. Check Velin's permissions."
     end
+    if action:match("^bike/go/") then
+        return ok and "Opening the route on your phone."
+            or "The phone couldn't start the route. Check Velin's permissions."
+    end
     if action == "strava" then
         return ok and "Starting a Strava recording on your phone."
             or "The phone couldn't start Strava. Check Velin's permissions."
@@ -516,7 +520,8 @@ function NavState.bikeModel(bike)
     local near = {}
     if kind == "shared" and type(bike.near) == "table" then
         for _, st in ipairs(bike.near) do
-            near[#near + 1] = string.format("%s · %d bikes, %d free docks", str(st.name), tonumber(st.bikes) or 0, tonumber(st.free) or 0)
+            near[#near + 1] = { id = str(st.id), text = string.format("%s · %d bikes, %d docks", str(st.name),
+                tonumber(st.bikes) or 0, tonumber(st.free) or 0) }
         end
     end
     return { chip = chip, icon = kind == "shared" and "bike_shared" or NavState.BIKE_ICONS[type_] or "bike_city", near = near }

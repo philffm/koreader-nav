@@ -356,7 +356,7 @@ function RideScreen:onTapControl(_, ges)
         if action:match("^place/") then self.place_ask = nil end
         if action:match("^save/") then self.pending_skip = self.last_pending end
         if action:match("^app/") then self.apps_until = nil end
-        if action:match("^bike/") then self.bike_until = os.time() + 60 end
+        if action:match("^bike/") and not action:match("^bike/go/") then self.bike_until = os.time() + 60 end
         self:sendCommand(action)
     end
     return true
@@ -1470,22 +1470,26 @@ function RideScreen:buildStatus(model, h, y)
     if model.bike then
         local bp, bgap = math.floor(short * 0.06), math.floor(short * 0.03)
         local ch = math.floor(short * 0.13)
-        local lines = {}
-        for _, text in ipairs(model.bike.near or {}) do
-            lines[#lines + 1] = TextBoxWidget:new{ text = text, face = face(REGULAR, 0.036),
-                width = w - 2 * bp, alignment = "center" }
+        local lines, lines_h = {}, 0
+        local sh = math.floor(short * 0.12)
+        for _, st in ipairs(model.bike.near or {}) do
+            lines[#lines + 1] = st
+            lines_h = lines_h + sh + bgap
         end
-        local lines_h = 0
-        for _, l in ipairs(lines) do lines_h = lines_h + l:getSize().h end
         chip_h = ch + bgap + lines_h
-        chip_block = { ch = ch, bp = bp, gap = bgap, lines = lines, h = chip_h }
+        chip_block = { ch = ch, bp = bp, gap = bgap, lines = lines, sh = sh, h = chip_h }
     end
     local function chipWidget(x_top)
         local b = chip_block
         local label = model.bike.chip .. "  ▾"
         local g = VerticalGroup:new{ align = "center",
             self:button(label, w - 2 * b.bp, b.ch, b.bp, x_top, "bike", true) }
-        for _, l in ipairs(b.lines) do table.insert(g, l) end
+        local sy = x_top + b.ch + b.gap
+        for _, st in ipairs(b.lines) do
+            table.insert(g, VerticalSpan:new{ width = b.gap })
+            table.insert(g, self:button("Go · " .. st.text, w - 2 * b.bp, b.sh, b.bp, sy, "bike/go/" .. st.id, false))
+            sy = sy + b.sh + b.gap
+        end
         return g
     end
     if model.scan and not model.places then

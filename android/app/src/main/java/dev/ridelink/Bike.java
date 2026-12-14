@@ -27,6 +27,7 @@ final class Bike {
     private static volatile JSONArray stations;
     private static long stationsAskedAt;
     private static volatile long stationsAt;
+    private static volatile JSONArray listed = new JSONArray(); // what the reader was last shown, with positions
 
     private Bike() {}
 
@@ -101,14 +102,22 @@ final class Bike {
             JSONObject s = all.getJSONObject(i);
             double d = Ride.distance(here.getLatitude(), here.getLongitude(), s.optDouble("latitude"), s.optDouble("longitude"));
             if (d > NEAR_M) continue;
-            list.add(new JSONObject().put("name", s.optString("name", "Station"))
+            list.add(new JSONObject().put("id", s.optString("id")).put("name", s.optString("name", "Station"))
+                    .put("lat", s.optDouble("latitude")).put("lon", s.optDouble("longitude"))
                     .put("bikes", s.optInt("free_bikes", 0)).put("free", s.optInt("empty_slots", 0))
                     .put("m", Math.round(d / 10) * 10));
         }
         list.sort((x, y) -> Integer.compare(x.optInt("m"), y.optInt("m")));
-        JSONArray top = new JSONArray();
-        for (int i = 0; i < Math.min(2, list.size()); i++) top.put(list.get(i));
-        if (top.length() > 0) out.put("near", top);
+        JSONArray top = new JSONArray(), served = new JSONArray(); // served: without positions
+        for (int i = 0; i < Math.min(2, list.size()); i++) {
+            top.put(list.get(i));
+            JSONObject copy = new JSONObject(list.get(i).toString());
+            copy.remove("lat");
+            copy.remove("lon");
+            served.put(copy);
+        }
+        listed = top;
+        if (served.length() > 0) out.put("near", served);
     }
 
     /** "kind/own|shared", "type/<t>", "remember/on|off". */
@@ -122,6 +131,16 @@ final class Bike {
                 String net = network;
                 if (net != null && !net.isEmpty() && !Prefs.bikeCity(c, net).isEmpty()) Prefs.setBikeCity(c, net, p[1]);
                 return true;
+            case "go": {
+                JSONArray l = listed;
+                for (int i = 0; i < l.length(); i++) {
+                    JSONObject d = l.optJSONObject(i);
+                    if (d != null && d.optString("id").equals(p[1])) {
+                        return Extras.routeTo(c, d.optDouble("lat"), d.optDouble("lon"), d.optString("name"));
+                    }
+                }
+                return false;
+            }
             case "type":
                 Prefs.setBikeType(c, p[1]);
                 return Prefs.bikeType(c).equals(p[1]);
