@@ -143,6 +143,8 @@ With **Auto start** on (the default), you never need to open RideLink again: sta
 
 On home Wi-Fi instead of a hotspot, enter the phone's address under Ride display → **Phone address** (RideLink shows it).
 
+**Finding the phone:** if the reader can't reach the phone (new network, new address), *Ride display → Find the phone* or the button on the "No phone" screen asks the reader's own network (one port, the /24 around the reader) which device answers as RideLink. Nothing goes to the internet.
+
 ## Privacy
 
 - Everything stays between your phone and your reader. RideLink has no account, no analytics and no cloud.
@@ -161,7 +163,7 @@ On home Wi-Fi instead of a hotspot, enter the phone's address under Ride display
   (5 to 15 s, 8 by default). If it runs out, the phone texts your contacts your exact position as an OpenStreetMap link
   and repeats it every minute for at most three hours, until you press *Stop sharing*. The texts go out over your own SIM, so
   your carrier sees them and may charge for them; no server of ours is involved. Contacts are stored on the phone only and are not part of a backup.
-  It adds to the 112 call and does not replace it: Android does not let apps place emergency calls, so the *Call 112* button only opens the dialer.
+  It adds to the emergency call and does not replace it: Android does not let apps place emergency calls, so the *Call* button only opens the dialer with the number filled in. The number follows the country the phone is in (112 by default; 911 in the US, Canada and Mexico, 999 in the UK, 000 in Australia, 111 in New Zealand) and can be set by hand under *Emergency*.
 
 ## Status
 

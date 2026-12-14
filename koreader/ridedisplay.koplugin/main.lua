@@ -22,6 +22,7 @@ local ltn12 = require("ltn12")
 local socket = require("socket")
 local socketutil = require("socketutil")
 local ConfirmBox = require("ui/widget/confirmbox")
+local ButtonDialog = require("ui/widget/buttondialog")
 local NavState = require("navstate")
 local RideScreen = require("ridescreen")
 local Updater = require("rideupdater")
@@ -198,6 +199,133 @@ function RideDisplay:fetch()
     return state
 end
 
+--- This reader's own address on the current network (no packet is sent), or nil.
+function RideDisplay:localAddress()
+    local ok, ip = pcall(function()
+        local s = socket.udp()
+        s:setpeername("192.0.2.1", 9) -- only picks the route
+        local addr = s:getsockname()
+        s:close()
+        return addr
+    end)
+    if ok and ip and ip ~= "0.0.0.0" then return ip end
+    return nil
+end
+
+--- Which of these addresses accept a connection on RideLink's port? Tries them all at once.
+function RideDisplay:openPorts(ips, wait)
+    local port = G_reader_settings:readSetting("ridedisplay_port") or DEFAULT_PORT
+    local socks, byswitch = {}, {}
+    for _, ip in ipairs(ips) do
+        local s = socket.tcp()
+        s:settimeout(0)
+        s:connect(ip, port)
+        socks[#socks + 1] = s
+        byswitch[s] = ip
+    end
+    local _r, writable = socket.select(nil, socks, wait)
+    local open = {}
+    for _, s in ipairs(writable or {}) do
+        -- A refused connection is "writable" too, but has no peer.
+        if s:getpeername() then open[#open + 1] = byswitch[s] end
+    end
+    for _, s in ipairs(socks) do s:close() end
+    return open
+end
+
+--- Is it RideLink at this address? (It answers /state with data, or asks for the pairing code.)
+function RideDisplay:isRideLink(ip)
+    local port = G_reader_settings:readSetting("ridedisplay_port") or DEFAULT_PORT
+    local sink = {}
+    socketutil:set_timeout(1, 2)
+    local code = socket.skip(1, http.request{ url = string.format("http://%s:%d/state", ip, port),
+        headers = self:headers(), sink = ltn12.sink.table(sink) })
+    socketutil:reset_timeout()
+    if code == 401 then return true end
+    if code ~= 200 then return false end
+    local ok, state = pcall(JSON.decode, table.concat(sink))
+    return ok and type(state) == "table" and state.v ~= nil
+end
+
+--- Look for RideLink on the network this reader is on, and offer to use the address found.
+-- Only the reader's own /24 network is asked, one port; nothing is sent to the internet.
+function RideDisplay:findPhone(touchmenu_instance)
+    if not NetworkMgr:isConnected() then
+        UIManager:show(InfoMessage:new{ text = _("Connect the reader to Wi-Fi first."), timeout = 4 })
+        return
+    end
+    local mine = self:localAddress()
+    local batches = mine and NavState.scanBatches(mine, 32)
+    if not batches then
+        UIManager:show(InfoMessage:new{ text = _("Can't tell which network this is. Set the phone address by hand."), timeout = 5 })
+        return
+    end
+    local stopped, finished = false, false
+    local msg
+    msg = InfoMessage:new{
+        text = _("Looking for RideLink…\nChecking this Wi-Fi, port 8765.\nTap to cancel."),
+        dismissable = true,
+        close_callback = function() if not finished then stopped = true end end,
+    }
+    UIManager:show(msg)
+    local open, i = {}, 0
+    local step
+    step = function()
+        if stopped then return end
+        i = i + 1
+        if i <= #batches then
+            for _, ip in ipairs(self:openPorts(batches[i], 0.4)) do open[#open + 1] = ip end
+            UIManager:scheduleIn(0, step)
+            return
+        end
+        finished = true
+        UIManager:close(msg)
+        local found = {}
+        for _, ip in ipairs(open) do
+            if self:isRideLink(ip) then found[#found + 1] = ip end
+        end
+        self:scanResult(found, touchmenu_instance)
+    end
+    UIManager:scheduleIn(0.3, step)
+end
+
+function RideDisplay:useHost(ip, touchmenu_instance)
+    G_reader_settings:saveSetting("ridedisplay_host", ip)
+    self.last_seq, self.last_state = nil, nil
+    if touchmenu_instance then touchmenu_instance:updateItems() end
+    UIManager:show(InfoMessage:new{ text = _("Using the phone at ") .. ip, timeout = 3 })
+    if self.screen then UIManager:scheduleIn(0.5, function() if self.screen then self.screen:poll() end end) end
+end
+
+function RideDisplay:scanResult(found, touchmenu_instance)
+    if #found == 1 then
+        UIManager:show(ConfirmBox:new{
+            text = _("Found RideLink\n") .. found[1] .. _(" answers.\nUse it as the phone address?\nYour pairing code stays as it is."),
+            ok_text = _("Use it"), cancel_text = _("Not now"),
+            ok_callback = function() self:useHost(found[1], touchmenu_instance) end,
+        })
+        return
+    end
+    local dialog
+    local buttons = {}
+    for _, ip in ipairs(found) do
+        buttons[#buttons + 1] = {{ text = ip, callback = function()
+            UIManager:close(dialog)
+            self:useHost(ip, touchmenu_instance)
+        end }}
+    end
+    buttons[#buttons + 1] = {
+        { text = _("Try again"), callback = function() UIManager:close(dialog); self:findPhone(touchmenu_instance) end },
+        { text = _("Enter by hand"), callback = function() UIManager:close(dialog); self:editHost(touchmenu_instance) end },
+    }
+    dialog = ButtonDialog:new{
+        title = #found == 0 and _("No RideLink found.\nIs RideLink on, and is the phone on this Wi-Fi?")
+            or (tostring(#found) .. _(" phones answer.\nTap the one that is yours:")),
+        buttons = buttons,
+    }
+    UIManager:show(dialog)
+end
+
 function RideDisplay:onStartRideDisplay()
     NetworkMgr:runWhenConnected(function()
         if self.screen then return end
@@ -213,6 +341,7 @@ function RideDisplay:onStartRideDisplay()
                 return info and info.version or nil
             end,
             on_update = function() self:updateFlow() end,
+            on_scan = function() self:findPhone() end,
             on_close = function()
                 self.screen = nil
                 self:restoreDay()
@@ -586,6 +715,11 @@ function RideDisplay:addToMainMenu(menu_items)
                 end,
                 keep_menu_open = true,
                 callback = function(touchmenu_instance) self:editHost(touchmenu_instance) end,
+            },
+            {
+                text = _("Find the phone"),
+                keep_menu_open = true,
+                callback = function(touchmenu_instance) self:findPhone(touchmenu_instance) end,
             },
             {
                 text = _("Check for updates daily"),

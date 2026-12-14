@@ -611,7 +611,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void emergency(LinearLayout page) {
         note(page, "Hold SOS on the e-reader for 3 seconds. After a short countdown this phone texts your contacts "
-                + "your position, then updates it every minute until you stop it. It adds to the 112 call, it does not replace it.");
+                + "your position, then updates it every minute until you stop it. It adds to the emergency call, it does not replace it.");
         permission(page, "Send SMS", "Needed to text your contacts from this phone", Sos.hasSmsPermission(this),
                 () -> requestPermissions(new String[]{android.Manifest.permission.SEND_SMS}, REQ_SMS));
 
@@ -657,10 +657,19 @@ public class MainActivity extends AppCompatActivity {
         line.addView(more);
         panel(page, CARD, "Countdown before sending", line, caption("Time to cancel by mistake: 5 to 15 seconds."));
 
-        add(page, row("Offer to call 112", "A button on the e-reader opens the dialer; you press call",
+        add(page, row("Offer to call " + Sos.number(this), "A button on the e-reader opens the dialer; you press call",
                 null, toggle(Prefs.sosOffer112(this), on -> Prefs.setSosOffer112(this, on)), CARD));
+        android.widget.EditText emergency = new android.widget.EditText(this);
+        emergency.setHint("Automatic: " + Sos.autoNumber(this));
+        emergency.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+        emergency.setText(Prefs.sosNumber(this));
+        emergency.setOnFocusChangeListener((v, focus) -> {
+            if (!focus) { Prefs.setSosNumber(this, emergency.getText().toString()); }
+        });
+        panel(page, CARD, "Emergency number", emergency,
+                caption("Empty = by country: 112 in the EU, 911 in the US, Canada and Mexico, 999 in the UK, 000 in Australia, 111 in New Zealand. 112 elsewhere."));
         if (Prefs.sosOffer112(this) && !Extras.canOpenApps(this)) {
-            note(page, "The 112 button also needs “Display over other apps” (see the Ride tab).");
+            note(page, "The emergency call button also needs “Display over other apps” (see the Ride tab).");
         }
 
         MaterialButton test = outlined("Send a test to myself");

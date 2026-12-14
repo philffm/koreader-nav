@@ -245,6 +245,8 @@ function RideScreen:onTapControl(_, ges)
         self:onClose()
     elseif action == "rotate" then
         self:rotate()
+    elseif action == "scan" then
+        if self.on_scan then self.on_scan() end
     elseif action == "sos" then
         UIManager:show(InfoMessage:new{ text = "Hold SOS for 3 seconds to send an alert.", timeout = 3 })
     elseif action == "update" then
@@ -1389,6 +1391,15 @@ function RideScreen:buildStatus(model, h, y)
         col = Card:new{ width = w - 2 * self:margin(), height = math.floor(short * 0.3),
             radius = math.floor(short * 0.06), invert = true, child = col }
     end
+    if model.scan and not model.places then
+        -- No phone found at the saved address: a button to look for it on this network.
+        local bp, bh, bgap = math.floor(short * 0.06), math.floor(short * 0.15), math.floor(short * 0.04)
+        local col_h = col:getSize().h
+        local top = y + math.max(0, math.floor((h - (col_h + bgap + bh)) / 2))
+        local find = self:button("Find the phone", w - 2 * bp, bh, bp, top + col_h + bgap, "scan", false)
+        return CenterContainer:new{ dimen = Geom:new{ w = w, h = h },
+            VerticalGroup:new{ align = "center", col, VerticalSpan:new{ width = bgap }, find } }
+    end
     if not model.places then
         return CenterContainer:new{ dimen = Geom:new{ w = w, h = h }, col }
     end
@@ -1663,21 +1674,21 @@ function RideScreen:buildSos(model)
     elseif phase == "sending" then
         say("Sending to", 0.05, false)
         say(model.to, 0.07, true)
-        say("Call 112 if you need help right now.", 0.045, false)
+        say("Call " .. (model.number or "112") .. " if you need help right now.", 0.045, false)
     elseif phase == "sent" then
         say(model.to .. " have your position", 0.07, true)
         say((model.sent and ("Sent " .. model.sent .. ". ") or "") .. "It updates every minute until you stop it.", 0.045, false)
-        if model.dial then btn("Call 112", big, "sos/dial", false) end
+        if model.dial then btn("Call " .. (model.number or "112"), big, "sos/dial", false) end
         btn("Stop sharing", small, "sos/stop", true)
     elseif phase == "failed" then
         say("The alert did not go out.", 0.07, true)
-        say("Check the signal on your phone. Call 112 if you need help.", 0.045, false)
-        if model.dial then btn("Call 112", big, "sos/dial", false) end
+        say("Check the signal on your phone. Call " .. (model.number or "112") .. " if you need help.", 0.045, false)
+        if model.dial then btn("Call " .. (model.number or "112"), big, "sos/dial", false) end
         btn("Try again", small, "sos/start", true)
         btn("Close", small, "sos/stop", true)
     else -- lost
         say("This screen cannot tell whether the alert was sent.", 0.06, true)
-        say("Call 112 yourself if you need help.", 0.05, false)
+        say("Call the emergency number yourself if you need help.", 0.05, false)
         btn("Close", small, "close", true)
     end
 

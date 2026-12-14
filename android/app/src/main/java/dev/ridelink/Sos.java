@@ -109,10 +109,36 @@ final class Sos {
         return was;
     }
 
-    /** Opens the dialer with 112 filled in. Android does not let apps place emergency calls. */
+    /**
+     * The general emergency number where the rider is: 112 (the EU number, which GSM networks
+     * mostly route to the local service) unless a few well-known countries use another one.
+     */
+    static String autoNumber(Context c) {
+        String country = "";
+        try {
+            android.telephony.TelephonyManager tm = c.getSystemService(android.telephony.TelephonyManager.class);
+            country = tm.getNetworkCountryIso();
+            if (country == null || country.isEmpty()) country = tm.getSimCountryIso();
+        } catch (RuntimeException ignored) { }
+        switch (country == null ? "" : country.toLowerCase(Locale.ROOT)) {
+            case "us": case "ca": case "mx": return "911";
+            case "au": return "000";
+            case "nz": return "111";
+            case "gb": return "999";
+            default: return "112";
+        }
+    }
+
+    /** What the e-reader button dials: the rider's own number if set, else the one for this country. */
+    static String number(Context c) {
+        String own = Prefs.sosNumber(c);
+        return own.isEmpty() ? autoNumber(c) : own;
+    }
+
+    /** Opens the dialer with the emergency number filled in. Android does not let apps place emergency calls. */
     static boolean dial(Context c) {
         if (!Prefs.sosOffer112(c) || !Extras.canOpenApps(c)) return false;
-        Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent i = new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number(c), null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             c.startActivity(i);
             return true;
@@ -304,7 +330,7 @@ final class Sos {
             for (String n : okNames) ok.put(n);
             o.put("ok", ok).put("sent_at", sentAt);
         }
-        o.put("dial", Prefs.sosOffer112(c) && Extras.canOpenApps(c));
+        o.put("dial", Prefs.sosOffer112(c) && Extras.canOpenApps(c)).put("number", number(c));
         return o;
     }
 }

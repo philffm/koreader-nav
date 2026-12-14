@@ -50,7 +50,9 @@ end
 
 local function baseModel(state, err)
     if err or type(state) ~= "table" then
-        return { mode = "message", title = "No phone", detail = err or "No data yet" }
+        -- With a wrong or missing address, a button can look for the phone on this network.
+        local scan = err ~= nil and (err:find("^Can't reach") ~= nil or err:find("^Phone address unknown") ~= nil)
+        return { mode = "message", title = "No phone", detail = err or "No data yet", scan = scan or nil }
     end
     local status = str(state.status)
     if status == "no_permission" then
@@ -189,9 +191,9 @@ function NavState.feedback(action, ok, model)
             or "The phone couldn't start the route. Check RideLink's permissions."
     end
     if action == "sos/start" then
-        return not ok and "Could not reach the phone, so no alert was sent. Call 112 yourself." or nil
+        return not ok and "Could not reach the phone, so no alert was sent. Call the emergency number yourself." or nil
     elseif action:match("^sos/") then
-        return not ok and "The phone did not answer. Call 112 yourself if you need help." or nil
+        return not ok and "The phone did not answer. Call the emergency number yourself if you need help." or nil
     end
     local app = action:match("^app/(%d+)$")
     if app then
@@ -471,10 +473,27 @@ function NavState.sosModel(sos, header)
         if str(n) ~= "" then names[#names + 1] = str(n) end
     end
     local m = { mode = "sos", phase = str(sos.phase), header = header, to = #names > 0 and table.concat(names, ", ") or "your contacts",
-        dial = sos.dial == true }
+        dial = sos.dial == true, number = str(sos.number) ~= "" and str(sos.number) or "112" }
     if m.phase == "countdown" then m.left = math.max(0, math.floor(tonumber(sos.left) or 0)) end
     if m.phase == "sent" and tonumber(sos.sent_at) then m.sent = os.date("%H:%M", math.floor(tonumber(sos.sent_at) / 1000)) end
     return m
+end
+
+--- The addresses to try when looking for the phone: this reader's own /24 network, in batches
+-- of `size`, without the reader itself. Returns nil if `ip` isn't a plain IPv4 address.
+function NavState.scanBatches(ip, size)
+    local a, b, c, d = str(ip):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    if not a or tonumber(d) > 255 or tonumber(a) > 255 or tonumber(b) > 255 or tonumber(c) > 255 then return nil end
+    local prefix = a .. "." .. b .. "." .. c .. "."
+    local batches, batch = {}, {}
+    for host = 1, 254 do
+        if host ~= tonumber(d) then
+            batch[#batch + 1] = prefix .. host
+            if #batch >= size then batches[#batches + 1], batch = batch, {} end
+        end
+    end
+    if #batch > 0 then batches[#batches + 1] = batch end
+    return batches
 end
 
 --- Contact with the phone was lost while an alert was running: the reader cannot tell what was sent.

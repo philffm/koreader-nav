@@ -450,6 +450,21 @@ do
     check("failed has no 112 without the dialer", NavState.model(nav, nil, { now = 1 }).dial, false)
     check("lost contact", NavState.sosLost({}).phase, "lost")
     check("sos key differs per second", NavState.same(cd, NavState.sosModel({ phase = "countdown", left = 5, to = { "Anna", "Jonas" } }, cd.header)), false)
+    -- Finding the phone: every address in the reader's /24 except its own, in batches.
+    local batches = NavState.scanBatches("192.168.0.57", 100)
+    local total, has_self, first = 0, false, batches[1][1]
+    for _, b in ipairs(batches) do
+        total = total + #b
+        for _, ip in ipairs(b) do if ip == "192.168.0.57" then has_self = true end end
+    end
+    check("scan addresses", total, 253)
+    check("scan skips itself", has_self, false)
+    check("scan first", first, "192.168.0.1")
+    check("scan batches", #batches, 3)
+    check("scan bad ip", NavState.scanBatches("not an ip", 32), nil)
+    check("scan button when unreachable", NavState.model(nil, "Can't reach RideLink at http://10.0.0.1:8765/state", { now = 1 }).scan, true)
+    check("no scan button for pairing", NavState.model(nil, "Enter the pairing code from RideLink", { now = 1 }).scan, nil)
+    check("emergency number follows the phone", NavState.sosModel({ phase = "sent", ok = { "A" }, number = "911", dial = true }, {}).number, "911")
     check("sos feedback on failure", NavState.feedback("sos/start", false, cd) ~= nil, true)
     check("sos feedback on success", NavState.feedback("sos/cancel", true, cd), nil)
 end

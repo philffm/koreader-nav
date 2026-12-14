@@ -128,6 +128,10 @@ final class Prefs {
     static int sosCountdown(Context c) { return distance(c, "sos_countdown", SOS_COUNTDOWN); }
     static void setSosCountdown(Context c, int s) { setDistance(c, "sos_countdown", s, SOS_COUNTDOWN); }
 
+    /** An emergency number the rider typed; empty means automatic by country. */
+    static String sosNumber(Context c) { return p(c).getString("sos_number", ""); }
+    static void setSosNumber(Context c, String v) { p(c).edit().putString("sos_number", v.replaceAll("[^0-9+*#]", "")).apply(); }
+
     static boolean sosOffer112(Context c) { return p(c).getBoolean("sos_112", true); }
     static void setSosOffer112(Context c, boolean on) { p(c).edit().putBoolean("sos_112", on).apply(); }
 }
