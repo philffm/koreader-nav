@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Velin: the handlebar turned 45 degrees with a chevron ahead. The themed icon: the mark alone, the launcher colours it. The mark is sized to the 66dp safe zone and centred in it (identity board, Logo variants 5). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="120" android:viewportHeight="120">
-    <group android:pivotX="60" android:pivotY="60" android:scaleX="0.62" android:scaleY="0.62">
-        <path android:pathData="M32,10H88Q110,10 110,32V88Q110,110 88,110H32Q10,110 10,88V32Q10,10 32,10Z" android:strokeColor="#151515" android:strokeWidth="8" android:strokeLineJoin="round" />
-        <group android:pivotX="60" android:pivotY="62" android:rotation="45" android:scaleX="0.86" android:scaleY="0.86">
-            <path android:pathData="M22,74Q22,56 40,56H80Q98,56 98,74" android:strokeColor="#151515" android:strokeWidth="12" android:strokeLineJoin="round" android:strokeLineCap="round" />
-            <path android:pathData="M60,56V98" android:strokeColor="#151515" android:strokeWidth="12" android:strokeLineJoin="round" android:strokeLineCap="round" />
-            <path android:pathData="M43,40L60,22L77,40" android:strokeColor="#151515" android:strokeWidth="12" android:strokeLineJoin="round" android:strokeLineCap="round" />
-        </group>
+    <group android:translateX="3.44" android:translateY="-5.43">
+    <group android:pivotX="60" android:pivotY="62" android:rotation="45" android:scaleX="0.97" android:scaleY="0.97">
+        <path android:pathData="M22,74Q22,56 40,56H80Q98,56 98,74" android:strokeColor="#151515" android:strokeWidth="12" android:strokeLineJoin="round" android:strokeLineCap="round" />
+        <path android:pathData="M60,56V98" android:strokeColor="#151515" android:strokeWidth="12" android:strokeLineJoin="round" android:strokeLineCap="round" />
+        <path android:pathData="M43,40L60,22L77,40" android:strokeColor="#151515" android:strokeWidth="12" android:strokeLineJoin="round" android:strokeLineCap="round" />
+    </group>
     </group>
 </vector>
