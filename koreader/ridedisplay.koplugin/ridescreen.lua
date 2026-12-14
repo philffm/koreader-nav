@@ -1477,8 +1477,13 @@ function RideScreen:buildStatus(model, h, y)
             lines[#lines + 1] = st
             lines_h = lines_h + label_h + sh + 2 * bgap
         end
+        local note
+        if model.bike.note then
+            note = TextWidget:new{ text = model.bike.note, face = face(REGULAR, 0.036), max_width = w - 2 * bp }
+            lines_h = lines_h + note:getSize().h + bgap
+        end
         chip_h = ch + bgap + lines_h
-        chip_block = { ch = ch, bp = bp, gap = bgap, lines = lines, sh = sh, label_h = label_h, h = chip_h }
+        chip_block = { note = note, ch = ch, bp = bp, gap = bgap, lines = lines, sh = sh, label_h = label_h, h = chip_h }
     end
     local function chipWidget(x_top)
         local b = chip_block
@@ -1487,6 +1492,10 @@ function RideScreen:buildStatus(model, h, y)
             self:button(label, w - 2 * b.bp, b.ch, b.bp, x_top, "bike", true) }
         local sy = x_top + b.ch + b.gap
         local apps = model.bike.apps or {}
+        if b.note then
+            table.insert(g, VerticalSpan:new{ width = b.gap })
+            table.insert(g, b.note)
+        end
         for _, st in ipairs(b.lines) do
             -- The station and what is there, then one button per map app (or a single "Go").
             table.insert(g, VerticalSpan:new{ width = b.gap })

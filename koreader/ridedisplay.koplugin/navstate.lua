@@ -537,7 +537,8 @@ function NavState.bikeModel(bike)
             if str(a.id) ~= "" then apps[#apps + 1] = { id = str(a.id), name = str(a.name) } end
         end
     end
-    return { chip = chip, apps = apps, icon = kind == "shared" and "bike_shared" or NavState.BIKE_ICONS[type_] or "bike_city", near = near }
+    local note = kind == "shared" and bike.none_near == true and "No shared bikes near you right now" or nil
+    return { chip = chip, apps = apps, note = note, icon = kind == "shared" and "bike_shared" or NavState.BIKE_ICONS[type_] or "bike_city", near = near }
 end
 
 --- The picker: own or shared, the type of an own bike, and whether to remember it for this city.

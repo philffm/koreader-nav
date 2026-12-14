@@ -106,6 +106,7 @@ final class Bike {
             JSONObject s = all.getJSONObject(i);
             double d = Ride.distance(here.getLatitude(), here.getLongitude(), s.optDouble("latitude"), s.optDouble("longitude"));
             if (d > NEAR_M) continue;
+            if (s.optInt("free_bikes", 0) == 0 && s.optInt("empty_slots", 0) == 0) continue; // nothing to use
             list.add(new JSONObject().put("id", s.optString("id")).put("name", clean(s.optString("name", "Station")))
                     .put("lat", s.optDouble("latitude")).put("lon", s.optDouble("longitude"))
                     .put("bikes", s.optInt("free_bikes", 0)).put("free", s.optInt("empty_slots", 0))
@@ -126,6 +127,7 @@ final class Bike {
         }
         listed = top;
         if (served.length() > 0) out.put("near", served);
+        else out.put("none_near", true);
     }
 
     /** "011_PZA_AYTO_CON_CALLE" -> "Pza Ayto Con Calle": no running number, no underscores, not all capitals. */
