@@ -286,6 +286,8 @@ function RideDisplay:findPhone(touchmenu_instance)
         close_callback = function() if not finished then stopped = true end end,
     }
     UIManager:show(msg)
+    self:closeScan()
+    self.scan_ui = { widgets = { msg }, stop = function() stopped = true end }
     local open, i = {}, 0
     local step
     step = function()
@@ -298,6 +300,7 @@ function RideDisplay:findPhone(touchmenu_instance)
         end
         finished = true
         UIManager:close(msg)
+        self.scan_ui = nil
         local found = {}
         for _, ip in ipairs(open) do
             if self:isRideLink(ip) then found[#found + 1] = ip end
@@ -315,13 +318,25 @@ function RideDisplay:useHost(ip, touchmenu_instance)
     if self.screen then UIManager:scheduleIn(0.5, function() if self.screen then self.screen:poll() end end) end
 end
 
+--- The phone answered while a search dialog was still up: it has no use any more, close it.
+function RideDisplay:closeScan()
+    local ui = self.scan_ui
+    if not ui then return end
+    self.scan_ui = nil
+    if ui.stop then ui.stop() end
+    for _, widget in ipairs(ui.widgets or {}) do UIManager:close(widget) end
+end
+
 function RideDisplay:scanResult(found, touchmenu_instance)
     if #found == 1 then
-        UIManager:show(ConfirmBox:new{
+        local confirm
+        confirm = ConfirmBox:new{
             text = _("Found Velin\n") .. found[1] .. _(" answers.\nUse it as the phone address?\nYour pairing code stays as it is."),
             ok_text = _("Use it"), cancel_text = _("Not now"),
             ok_callback = function() self:useHost(found[1], touchmenu_instance) end,
-        })
+        }
+        self.scan_ui = { widgets = { confirm } }
+        UIManager:show(confirm)
         return
     end
     local dialog
@@ -336,11 +351,13 @@ function RideDisplay:scanResult(found, touchmenu_instance)
         { text = _("Try again"), callback = function() UIManager:close(dialog); self:findPhone(touchmenu_instance) end },
         { text = _("Enter by hand"), callback = function() UIManager:close(dialog); self:editHost(touchmenu_instance) end },
     }
+    buttons[#buttons + 1] = {{ text = _("Close"), callback = function() UIManager:close(dialog) end }}
     dialog = ButtonDialog:new{
         title = #found == 0 and _("No Velin found.\nIs Velin on, and is the phone on this Wi-Fi?")
             or (tostring(#found) .. _(" phones answer.\nTap the one that is yours:")),
         buttons = buttons,
     }
+    self.scan_ui = { widgets = { dialog } }
     UIManager:show(dialog)
 end
 
@@ -360,6 +377,7 @@ function RideDisplay:onStartRideDisplay()
             end,
             on_update = function() self:updateFlow() end,
             on_scan = function() self:findPhone() end,
+            on_connected = function() self:closeScan() end,
             on_close = function()
                 self.screen = nil
                 self:restoreDay()

@@ -204,7 +204,12 @@ function RideScreen:pollOnce()
         logger.warn("RideDisplay: fetch failed", state)
         state, err = nil, "Request failed"
     end
-    if state then self.last_ok = os.time() end
+    if state then
+        self.last_ok = os.time()
+        -- Back after being unreachable: a "looking for the phone" dialog is of no use any more.
+        if self.was_down ~= false and self.on_connected then pcall(self.on_connected) end
+    end
+    self.was_down = not state
     self.cheers = self.cheers or {}
     local cheer = NavState.cheer(state, self.cheers)
     if cheer then self.cheer_text, self.cheer_until = cheer, os.time() + 10 end
