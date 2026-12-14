@@ -10,6 +10,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * "My bike": whether the rider is on their own bike or a shared one, and which type. Per bike share
@@ -105,12 +106,16 @@ final class Bike {
             JSONObject s = all.getJSONObject(i);
             double d = Ride.distance(here.getLatitude(), here.getLongitude(), s.optDouble("latitude"), s.optDouble("longitude"));
             if (d > NEAR_M) continue;
-            list.add(new JSONObject().put("id", s.optString("id")).put("name", s.optString("name", "Station"))
+            list.add(new JSONObject().put("id", s.optString("id")).put("name", clean(s.optString("name", "Station")))
                     .put("lat", s.optDouble("latitude")).put("lon", s.optDouble("longitude"))
                     .put("bikes", s.optInt("free_bikes", 0)).put("free", s.optInt("empty_slots", 0))
                     .put("m", Math.round(d / 10) * 10));
         }
-        list.sort((x, y) -> Integer.compare(x.optInt("m"), y.optInt("m")));
+        // Stations with a bike first, nearest first; the empty ones only after those.
+        list.sort((x, y) -> {
+            int empty = Boolean.compare(x.optInt("bikes") == 0, y.optInt("bikes") == 0);
+            return empty != 0 ? empty : Integer.compare(x.optInt("m"), y.optInt("m"));
+        });
         JSONArray top = new JSONArray(), served = new JSONArray(); // served: without positions
         for (int i = 0; i < Math.min(2, list.size()); i++) {
             top.put(list.get(i));
@@ -121,6 +126,20 @@ final class Bike {
         }
         listed = top;
         if (served.length() > 0) out.put("near", served);
+    }
+
+    /** "011_PZA_AYTO_CON_CALLE" -> "Pza Ayto Con Calle": no running number, no underscores, not all capitals. */
+    static String clean(String raw) {
+        String t = raw.replaceFirst("^\\s*\\d+\\s*[_.\\-:]\\s*", "").replace('_', ' ').replaceAll("\\s+", " ").trim();
+        if (t.isEmpty()) return raw;
+        if (!t.equals(t.toUpperCase(Locale.ROOT))) return t;
+        StringBuilder sb = new StringBuilder();
+        for (String w : t.toLowerCase(Locale.ROOT).split(" ")) {
+            if (w.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+        }
+        return sb.toString();
     }
 
     /** "kind/own|shared", "type/<t>", "remember/on|off". */
