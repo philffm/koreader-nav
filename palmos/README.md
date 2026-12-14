@@ -13,6 +13,15 @@ Palm OS on a jailbroken Kindle. Same phone app, same state, same display logic a
 in the KOReader plugin. `tools/sync-palmos.sh` copies it, together with these files, into a
 kindle-palmos checkout (`--check` shows what differs).
 
+**Who owns what.** This repository is the source: the phone's state format (`protocol/`), the display
+logic (`navstate.lua`) and the Palm files here. kindle-palmos only receives copies, through
+`tools/sync-palmos.sh`; do not edit `apps/Ride`, `pumpkinos-kindle/ride.*` or `ride/navstate.lua` there.
+CI runs the display tests and a compile check on every push, and an informational job that runs
+`sync-palmos.sh --check` against kindle-palmos (it fails while the copy is behind).
+Layers, from the phone down: state JSON -> `navstate.lua` (pure, tested, shared) -> a renderer per device
+(`ridescreen.lua` on KOReader; `helper/ride.lua` writes text lines, `ride/ride.c` draws them).
+A new display field therefore needs: the phone, `navstate.lua` with a test, then each renderer that shows it.
+
 **Building** needs the kindle-palmos tree (PumpkinOS, the toolchain, `common.mak`). It does not build from
 this repository alone. The finished app is `Ride.prc`, one of the apps in kindle-palmos's built-in store.
 

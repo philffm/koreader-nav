@@ -1,0 +1,29 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lua:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LuaJIT
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq luajit
+      - name: Display logic tests
+        run: luajit koreader/spec/navstate_test.lua
+      - name: Plugin and Palm helper compile
+        run: |
+          for f in koreader/ridedisplay.koplugin/*.lua palmos/helper/ride.lua; do luajit -bl "$f" > /dev/null || exit 1; done
+
+  palmos-sync:
+    # Information only: shows whether kindle-palmos still carries what this repository ships.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check kindle-palmos against palmos/
+        run: |
+          git clone --depth 1 https://github.com/philffm/kindle-palmos.git ../kindle-palmos-repo
+          sh tools/sync-palmos.sh --check
