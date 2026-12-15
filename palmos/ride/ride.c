@@ -32,6 +32,8 @@ static const char *rt[MAXRT], *st[MAXSTR];
 static Boolean stMajor[MAXSTR], hasTurn;
 static UInt16 nrt, nst;
 static Int16 youX, youY, turnX, turnY;
+static const char *lvl;   // all, main or off: how many streets; a tap on the map changes it
+static Coord mapTop;      // where the map is on screen (0: none)
 // My bike: the chip, the nearest stations (with the map apps that can walk there) and the picker
 #define MAXST 3
 #define MAXAPP 3
@@ -77,7 +79,7 @@ static void parse(void) {
   mode_ = "message"; title = "Connecting..."; icon = dist = unit = banner = stale = progress = "";
   nhead = ndetail = ninstr = ncell = nplace = nnote = 0;
   hasMedia = hasCall = hasMsg = hasConfirm = false;
-  nrt = nst = 0; hasTurn = false; youX = 201; youY = 234;
+  nrt = nst = 0; hasTurn = false; lvl = "all"; mapTop = 0; youX = 201; youY = 234;
   hasPin = hasAppsBtn = hasPanel = hasApps = false; nprow = narow = 0; pempty = "";
   hasSos = hasSosBtn = false; sosPhase = sosLeft = sosTo = sosNum = sosSent = ""; sosDial = false;
   hasBike = hasPick = false; nbapp = nbnear = nptype = 0; bikeChip = bikeNote = "";
@@ -111,6 +113,7 @@ static void parse(void) {
     else if (!StrCompare(k, "msg")) { UInt16 i; for (i = 0; i < 3; i++) msg[i] = field(&line); hasMsg = true; }
     else if (!StrCompare(k, "rt") && nrt < MAXRT) rt[nrt++] = field(&line);
     else if (!StrCompare(k, "st") && nst < MAXSTR) { stMajor[nst] = field(&line)[0] == '1'; st[nst++] = field(&line); }
+    else if (!StrCompare(k, "lvl")) lvl = field(&line);
     else if (!StrCompare(k, "you")) { youX = StrAToI(field(&line)); youY = StrAToI(field(&line)); }
     else if (!StrCompare(k, "turn")) { turnX = StrAToI(field(&line)); turnY = StrAToI(field(&line)); hasTurn = true; }
     else if (!StrCompare(k, "bike")) { bikeChip = field(&line); bikeNote = field(&line); hasBike = true; }
@@ -386,12 +389,15 @@ static void draw(void) {
     else if (nrt) {   // the map fills the screen; the turn sits in the bar above it
       Coord ox = (W - 402) / 2, mt = KTITLE + top + 64, w;
       UInt16 j;
-      mapped = true;
+      mapped = true; mapTop = mt;
       for (j = 0; j < nst; j++) polyline(st[j], ox, mt, stMajor[j] ? 2 : 1, false);
       ink = false; for (j = 0; j < nrt; j++) polyline(rt[j], ox, mt, 9, true);
       ink = true; for (j = 0; j < nrt; j++) polyline(rt[j], ox, mt, 5, true);
       if (hasTurn) { kFill(ox + turnX - 12, mt + turnY - 12, 24, 24, false); kFrame(ox + turnX - 12, mt + turnY - 12, 24, 24, 4); }
       youMark(ox + youX, mt + youY);
+      { const char *lab = !StrCompare(lvl, "off") ? "No streets" : !StrCompare(lvl, "main") ? "Main streets" : "All streets";   // a tap here changes it
+        Coord lw = kTextW(lab, stdFont);
+        kFill(W - lw - 12, mt + 2, lw + 8, 16, false); kText(lab, W - lw - 8, mt + 2, stdFont, false); }
       kFill(0, KTITLE - 1, W, top + 63, false);       // the bar over the top of the map
       kFill(0, mt - 2, W, 2, true);
       kFill(0, mt + 186, W, H - mt - 186, false);   // and the foot
@@ -556,7 +562,13 @@ static void tap(Coord x, Coord y) {
     "call/answer", "call/decline", "message/reply", "message/dismiss" };
   KButton *k = kHit(x, y);
   char s[64];
-  if (!k) return;
+  if (!k) {   // the map itself: all streets, main streets, none
+    if (mapTop && y >= mapTop && y < mapTop + 186) {
+      const char *next = !StrCompare(lvl, "all") ? "main\n" : !StrCompare(lvl, "main") ? "off\n" : "all\n";
+      kWriteFile(BASE, BASE "/streets", next, StrLen(next));
+    }
+    return;
+  }
   if (k->id >= B_AROW) { if (k->id - B_AROW < narow) { StrPrintF(s, "app/%s", arow[k->id - B_AROW][0]); request(s); } }
   else if (k->id >= B_PROW) { if (k->id - B_PROW < nprow) { StrPrintF(s, "ui/ask/%s", prow[k->id - B_PROW][0]); request(s); } }
   else if (k->id >= B_GO) {

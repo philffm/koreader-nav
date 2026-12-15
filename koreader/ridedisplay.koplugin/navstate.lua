@@ -413,6 +413,22 @@ local function clipSegment(ax, ay, bx, by, w, h)
     return ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy
 end
 
+--- How many streets to show: "all", "main" or "off" (the older on/off switch still counts).
+-- `settings` is anything with readSetting (KOReader's G_reader_settings, or a stand-in).
+function NavState.streetLevel(settings)
+    local v = settings and settings:readSetting("ridedisplay_street_level")
+    if v == "all" or v == "main" or v == "off" then return v end
+    if settings and settings:readSetting("ridedisplay_streets") == false then return "off" end
+    return "all"
+end
+function NavState.nextStreetLevel(level) return ({ all = "main", main = "off", off = "all" })[level] or "all" end
+function NavState.filterStreets(streets, level)
+    if level == "all" then return streets end
+    local out = {}
+    if level == "main" then for _, s in ipairs(streets or {}) do if s.major then out[#out + 1] = s end end end
+    return out
+end
+
 --- The route and the streets around it as polylines in pixels, for a reader that only draws lines.
 -- The rider is at (w / 2, h * 0.78), up is ahead, `scale` is pixels per metre. Lines are cut to the box
 -- and each is { major, points = { x, y, x, y, ... } } (whole pixels); the route comes first, as `route`.

@@ -1084,6 +1084,14 @@ end
 
 --- The map filling the body, the next turn in a black card on top; a tap goes back. `y` is the top.
 function RideScreen:placeTaps(path)
+    -- How many streets: all, the main ones, or none.
+    local level = NavState.streetLevel(G_reader_settings)
+    if level ~= "all" and path.streets and #path.streets > 0 then
+        local copy = {}
+        for k, v in pairs(path) do copy[k] = v end
+        copy.streets = NavState.filterStreets(path.streets, level)
+        path = copy
+    end
     for _, place in ipairs(path.places or {}) do
         if place.id then place.region = self:placeRegion(place.id) end
     end
@@ -1740,7 +1748,8 @@ function RideScreen:settingsContent(page)
         end
         local rows = {
             toggle("Night mode at sunset", "Dark screen and light on after dark", "ridedisplay_auto_night"),
-            toggle("Street map", "Side streets behind your route (the phone sends them)", "ridedisplay_streets"),
+            { label = "Street map", sub = ({ all = "All streets", main = "Main streets only", off = "Off" })[NavState.streetLevel(G_reader_settings)],
+                value = "›", action = "settings/cycle/streets" },
             toggle("Keep awake while riding", "Applies the next time the display opens", "ridedisplay_keep_awake"),
             toggle("Start when I join Wi-Fi", "Opens the display when a ride is running", "ridedisplay_auto_open"),
             { label = "Turn the screen", sub = "A quarter turn, like the rotate button", value = "↻", action = "settings/rotate" },
@@ -1760,6 +1769,9 @@ function RideScreen:onSettingsTap(action)
         else self.settings_page = "home" end
     elseif verb == "go" then
         self.settings_page = arg
+    elseif verb == "cycle" and arg == "streets" then
+        G_reader_settings:saveSetting("ridedisplay_street_level", NavState.nextStreetLevel(NavState.streetLevel(G_reader_settings)))
+        if G_reader_settings.flush then G_reader_settings:flush() end
     elseif verb == "flip" then
         G_reader_settings:flipNilOrTrue(arg)
         if G_reader_settings.flush then G_reader_settings:flush() end

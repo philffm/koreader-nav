@@ -83,7 +83,7 @@ How the pieces fit and how features stay together: [docs/architecture.md](docs/a
 - **Shelter** when rain is coming, **bike parking** near the goal.
 - **Shops** on the pin button: bakery, supermarket, bike shop, air pump, station. Opening hours aren’t checked.
 - **Elevation profile** with a card before climbs (optional, CoMaps only).
-- **Route line** (CoMaps): your way ahead, large, with places beside it; tap for the big arrow. The streets around you are drawn thin behind it (switch "Street map" in the reader's Screen settings; OpenStreetMap through the phone).
+- **Route line** (CoMaps): your way ahead, large, with places beside it; tap for the big arrow. The streets around you are drawn thin behind it ("Street map" in the reader's Screen settings: all streets, main streets only, or off; OpenStreetMap through the phone).
 - **Start Strava** (off by default, switch it on in Velin → Display): a button next to the arrival time starts a ride recording on the phone. Stop and save in Strava.
 - **App screen** (off by default): pick up to six apps in Velin → Display, then the tiles button in the top bar opens them on the phone.
 - **Ride to a place**: tap water, café, toilets… (around the arrow, on the route line or in the pin list), confirm, and CoMaps plans the way there.

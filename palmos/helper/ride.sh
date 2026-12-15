@@ -19,7 +19,7 @@ publish() {  # publish the model in $T/model if it says something new
   cmp -s $T/model "$D/model" || { cp $T/model "$D/model.new" && mv "$D/model.new" "$D/model"; }
 }
 rm -f "$D/active" "$D/request" "$D/model"; restore
-host= code= seq= last=0 skip= was= ui= uiuntil=0 ask= askuntil=0   # ui: the list that is open (places, apps), ask: a place being asked about
+host= code= seq= last=0 skip= was= lvl= lastlvl= ui= uiuntil=0 ask= askuntil=0   # ui: the list that is open (places, apps), ask: a place being asked about
 while :; do
   if [ ! -f "$D/active" ]; then
     [ -n "$was" ] && { restore; was=; rm -f "$D/model" $T/state; seq=; }
@@ -32,6 +32,8 @@ while :; do
   [ -n "$host" ] || host=$(ko host)
   [ -n "$host" ] || host=$(lua ./ride.lua gateway < /proc/net/route 2>/dev/null)
   case $host in *[!A-Za-z0-9.:-]*) host=;; *:*) ;; ?*) host=$host:8765;; esac
+  lvl=$(tr -cd a-z < "$D/streets" 2>/dev/null)   # all, main or off: a tap on the map changes it
+  [ "$lvl" = "$lastlvl" ] || { lastlvl=$lvl; seq=; }
   now=$(date +%s)
   [ -n "$ui" ] && [ "$now" -ge "$uiuntil" ] && ui=
   [ -n "$ask" ] && [ "$now" -ge "$askuntil" ] && ask=
@@ -50,7 +52,9 @@ while :; do
     done < $T/request
   fi
   status=000
-  [ -n "$host" ] && status=$(curl -s -m 3 -H "X-RideLink-Code: $code" -o $T/new -w '%{http_code}' "http://$host/state?map=1${seq:+&since=$seq}")
+  q=map=1; [ "$lvl" = off ] && q=   # no streets wanted: do not ask for them
+  [ -n "$seq" ] && q="${q:+$q&}since=$seq"
+  [ -n "$host" ] && status=$(curl -s -m 3 -H "X-RideLink-Code: $code" -o $T/new -w '%{http_code}' "http://$host/state${q:+?$q}")
   now=$(date +%s)
   if [ "$status" = 200 ]; then
     last=$now
@@ -58,12 +62,12 @@ while :; do
       cp $T/new $T/state
       seq=$(sed -n 's/.*"seq": *\([0-9]*\).*/\1/p' $T/new | head -n 1)
     fi
-    lua ./ride.lua model $T/state 0 "$skip" "$ui" "$ask" > $T/model 2>>./ride.log && publish
+    lua ./ride.lua model $T/state 0 "$skip" "$ui" "$ask" "$lvl" > $T/model 2>>./ride.log && publish
   else
     seq=
     if [ "$status" = 401 ]; then lua ./ride.lua error "Set the pairing code shown in Velin: Setup." > $T/model && publish
     elif [ -s $T/state ] && [ $((now - last)) -lt 600 ]; then
-      [ $((now - last)) -ge 20 ] && lua ./ride.lua model $T/state $((now - last)) "$skip" "$ui" "$ask" > $T/model && publish
+      [ $((now - last)) -ge 20 ] && lua ./ride.lua model $T/state $((now - last)) "$skip" "$ui" "$ask" "$lvl" > $T/model && publish
     elif [ -z "$host" ]; then lua ./ride.lua error "Join the phone's hotspot." > $T/model && publish
     else lua ./ride.lua error "Can't reach Velin. Is it on, and the Kindle on its hotspot?" > $T/model && publish
     fi

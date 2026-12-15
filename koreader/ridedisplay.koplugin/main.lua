@@ -190,7 +190,7 @@ end
 function RideDisplay:fetch()
     -- With "Street map" on, the phone also sends the streets around (only to readers that ask).
     local query = {}
-    if G_reader_settings:nilOrTrue("ridedisplay_streets") then query[#query + 1] = "map=1" end
+    if NavState.streetLevel(G_reader_settings) ~= "off" then query[#query + 1] = "map=1" end
     if self.last_seq then query[#query + 1] = string.format("since=%.0f", self.last_seq) end
     local url = self:url(#query > 0 and ("/state?" .. table.concat(query, "&")) or nil)
     if not url then return nil, _("Phone address unknown. Join the phone's hotspot or set the address.") end

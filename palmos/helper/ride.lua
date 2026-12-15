@@ -74,6 +74,7 @@ local function put(...)
 end
 
 local MAP_W, MAP_H = 402, 186
+local street_level = "all"
 local s_state
 local model
 if mode == "error" then
@@ -86,7 +87,9 @@ else
   if not ok or type(state) ~= "table" then state = nil end
   s_state = state
   local age, skip = tonumber(arg[3] or ""), arg[4]
-  local ui, ask = arg[5] or "", arg[6] or ""
+  local ui, ask, level = arg[5] or "", arg[6] or "", arg[7] or ""
+  if level ~= "main" and level ~= "off" then level = "all" end
+  street_level = level
   local ctx = { now = os.time(), pending_skip = skip ~= "" and skip or nil, places_open = ui == "places", apps_open = ui == "apps",
     place_ask = ask ~= "" and ask or nil }
   model = NavState.model(state, not state and "Velin sent data this can't read" or nil, ctx)
@@ -122,6 +125,13 @@ if model.mode == "nav" then
   -- The street map: lines in the app's own pixels (a 402 x 232 box, you at the bottom), the route first.
   local map = model.path and NavState.mapLines(model.path, MAP_W, MAP_H, 0.62, 420)
   if map then
+    put("lvl", street_level)
+    if street_level == "off" then map.streets = {}
+    elseif street_level == "main" then
+      local keep = {}
+      for _, s in ipairs(map.streets) do if s.major then keep[#keep + 1] = s end end
+      map.streets = keep
+    end
     put("you", map.you[1], map.you[2])
     if map.turn then put("turn", map.turn[1], map.turn[2]) end
     for _, l in ipairs(map.route) do put("rt", table.concat(l.points, ",")) end
