@@ -2381,4 +2381,19 @@ function RideScreen:onCloseWidget()
     UIManager:setDirty(nil, "full")
 end
 
+-- A slow screen, tap or poll goes into the log with how long it held the reader (a freeze is then traceable).
+do
+    local gettime = require("socket").gettime
+    for _, name in ipairs({ "show", "onTapControl", "pollOnce" }) do
+        local f = RideScreen[name]
+        RideScreen[name] = function(self, ...)
+            local t0 = gettime()
+            local r = table.pack(f(self, ...))
+            local took = gettime() - t0
+            if took > 1.5 then logger.warn(string.format("RideDisplay: %s took %.1f s", name, took)) end
+            return table.unpack(r, 1, r.n)
+        end
+    end
+end
+
 return RideScreen

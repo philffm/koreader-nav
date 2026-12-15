@@ -75,13 +75,23 @@ function RideDisplay:headers()
     return { ["X-RideLink-Code"] = G_reader_settings:readSetting("ridedisplay_code") or "" }
 end
 
+--- Log an operation that took long, so a freeze can be traced to what held the screen (see "polling had stopped").
+function RideDisplay.slow(what, t0, limit)
+    local took = socket.gettime() - t0
+    if took > (limit or 1.5) then
+        require("logger").warn(string.format("RideDisplay: %s took %.1f s", what, took))
+    end
+end
+
 --- Command to the phone, e.g. "media/toggle", "call/answer", "message/reply".
 function RideDisplay:command(path)
     local url = self:url("/" .. path)
     if not url then return false end
+    local t0 = socket.gettime()
     socketutil:set_timeout(1, 1.5)
     local code = socket.skip(1, http.request{ url = url, method = "POST", headers = self:headers(), sink = ltn12.sink.null() })
     socketutil:reset_timeout()
+    RideDisplay.slow("command " .. path, t0)
     logger.dbg("RideDisplay: command", path, "->", code)
     return code == 200
 end
@@ -195,9 +205,11 @@ function RideDisplay:fetch()
     local url = self:url(#query > 0 and ("/state?" .. table.concat(query, "&")) or nil)
     if not url then return nil, _("Phone address unknown. Join the phone's hotspot or set the address.") end
     local sink = {}
+    local t0 = socket.gettime()
     socketutil:set_timeout(1, 1.5)
     local code, headers, status = socket.skip(1, http.request{ url = url, headers = self:headers(), sink = ltn12.sink.table(sink) })
     socketutil:reset_timeout()
+    RideDisplay.slow("state request (" .. #table.concat(sink) .. " bytes)", t0)
     if headers == nil then
         logger.dbg("RideDisplay: no response from", url, status or code)
         return nil, _("Can't reach Velin at ") .. url
