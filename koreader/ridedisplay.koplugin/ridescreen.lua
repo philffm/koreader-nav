@@ -194,8 +194,10 @@ function RideScreen:watchOnce()
     self.last_watch_at, self.last_mono, self.last_boot = now, mono, boot
     if now - (self.last_alive_log or 0) >= 300 then
         self.last_alive_log = now
-        logger.info(string.format("RideDisplay: alive, last poll %d s ago, last answer %s s ago",
-            now - (self.last_poll_at or now), self.last_ok and tostring(now - self.last_ok) or "never"))
+        local mem = self.memory and self.memory() or nil
+        logger.info(string.format("RideDisplay: alive, last poll %d s ago, last answer %s s ago%s",
+            now - (self.last_poll_at or now), self.last_ok and tostring(now - self.last_ok) or "never",
+            mem and string.format(", memory %d MB available, swap %d%% used, this reader %d MB", mem.avail_mb, mem.swap_pct, mem.own_mb) or ""))
     end
 end
 

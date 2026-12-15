@@ -376,15 +376,50 @@ function RideDisplay:scanResult(found, touchmenu_instance)
     UIManager:show(dialog)
 end
 
+--- What the reader has left: { avail_mb, swap_used_pct, own_mb } from /proc, or nil (not Linux).
+function RideDisplay.memory()
+    local f = io.open("/proc/meminfo", "r")
+    if not f then return nil end
+    local m = {}
+    for line in f:lines() do
+        local k, v = line:match("^(%w+):%s+(%d+)")
+        if k then m[k] = tonumber(v) end
+    end
+    f:close()
+    local own
+    local g = io.open("/proc/self/status", "r")
+    if g then
+        own = tonumber((g:read("*a") or ""):match("VmRSS:%s+(%d+)"))
+        g:close()
+    end
+    local swap = m.SwapTotal and m.SwapTotal > 0 and math.floor((m.SwapTotal - (m.SwapFree or 0)) / m.SwapTotal * 100) or 0
+    return { avail_mb = math.floor((m.MemAvailable or m.MemFree or 0) / 1024), swap_pct = swap, own_mb = own and math.floor(own / 1024) or 0 }
+end
+
+--- On a Kindle that still runs Amazon's own system next to KOReader the memory runs out and the screen freezes
+-- (swap full, nothing answers). Say so once, with what to do.
+function RideDisplay:warnLowMemory()
+    local mem = RideDisplay.memory()
+    if not mem then return end
+    logger.info(string.format("RideDisplay: memory %d MB available, swap %d%% used, this reader %d MB", mem.avail_mb, mem.swap_pct, mem.own_mb))
+    if self.memory_warned or not Device:isKindle() then return end
+    if mem.swap_pct >= 70 or mem.avail_mb < 40 then
+        self.memory_warned = true
+        UIManager:show(InfoMessage:new{ timeout = 12, text = _("Memory is nearly full, the screen may freeze.\nStart KOReader from KUAL with “Start KOReader (no framework)”: it frees about 170 MB.") })
+    end
+end
+
 function RideDisplay:onStartRideDisplay()
     NetworkMgr:runWhenConnected(function()
         if self.screen then return end
+        self:warnLowMemory()
         self.screen = RideScreen:new{
             fetch = function() return self:fetch() end,
             command = function(name) return self:command(name) end,
             set_night = function(dark) self:setNight(dark) end,
             image_file = function(path) return self:imageFile(path) end,
             icons_dir = self.path .. "/icons",
+            memory = RideDisplay.memory,
             interval = G_reader_settings:readSetting("ridedisplay_interval") or 2,
             update_version = function()
                 local info = self:knownUpdate()
