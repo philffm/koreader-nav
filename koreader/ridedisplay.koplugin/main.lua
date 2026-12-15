@@ -188,8 +188,11 @@ end
 
 --- One request to the phone. Returns state table, or nil and an error message.
 function RideDisplay:fetch()
-    local since = self.last_seq and string.format("/state?since=%.0f", self.last_seq) or nil
-    local url = self:url(since)
+    -- With "Street map" on, the phone also sends the streets around (only to readers that ask).
+    local query = {}
+    if G_reader_settings:nilOrTrue("ridedisplay_streets") then query[#query + 1] = "map=1" end
+    if self.last_seq then query[#query + 1] = string.format("since=%.0f", self.last_seq) end
+    local url = self:url(#query > 0 and ("/state?" .. table.concat(query, "&")) or nil)
     if not url then return nil, _("Phone address unknown. Join the phone's hotspot or set the address.") end
     local sink = {}
     socketutil:set_timeout(1, 1.5)

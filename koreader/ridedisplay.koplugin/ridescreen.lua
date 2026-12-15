@@ -757,6 +757,10 @@ function RouteLine:lineKey()
     local parts = { self.width, self.height, self.thick }
     for _, p in ipairs(self.path.points) do parts[#parts + 1] = p[1] .. "," .. p[2] end
     if self.path.turn then parts[#parts + 1] = "t" .. self.path.turn[1] .. "," .. self.path.turn[2] end
+    for _, st in ipairs(self.path.streets or {}) do
+        local a, b = st.points[1], st.points[#st.points]
+        parts[#parts + 1] = "s" .. a[1] .. "," .. a[2] .. "," .. b[1] .. "," .. b[2] .. "," .. #st.points
+    end
     return table.concat(parts, " ")
 end
 
@@ -788,6 +792,39 @@ function RouteLine:paintTo(bb, x, y)
     local points = self.path.points
     local function drawLine(target, x0, y0)
         local to, dot = geometry(x0, y0)
+        -- The streets around, thin and behind the route; the route gets a white edge so they do not run into it.
+        local streets = self.path.streets
+        if streets and #streets > 0 then
+            local major_t, minor_t = math.max(2, math.floor(t * 0.12)), math.max(1, math.floor(t * 0.07))
+            for _, st in ipairs(streets) do
+                local th = st.major and major_t or minor_t
+                local pts = st.points
+                for i = 1, #pts - 1 do
+                    local ax, ay = to(pts[i][1], pts[i][2])
+                    local bx, by = to(pts[i + 1][1], pts[i + 1][2])
+                    if not ((ax < x0 and bx < x0) or (ax >= x0 + w and bx >= x0 + w)
+                        or (ay < y0 and by < y0) or (ay >= y0 + h and by >= y0 + h)) then
+                        local steps = math.max(1, math.floor(math.max(math.abs(bx - ax), math.abs(by - ay)) / th))
+                        for step = 0, steps do
+                            local px = math.floor(ax + (bx - ax) * step / steps - th / 2)
+                            local py = math.floor(ay + (by - ay) * step / steps - th / 2)
+                            if px >= x0 and py >= y0 and px + th <= x0 + w and py + th <= y0 + h then
+                                target:paintRect(px, py, th, th, BLACK)
+                            end
+                        end
+                    end
+                end
+            end
+            local halo = r + math.max(3, math.floor(t * 0.35))
+            for i = 1, #points - 1 do
+                local ax, ay = to(points[i][1], points[i][2])
+                local bx, by = to(points[i + 1][1], points[i + 1][2])
+                local steps = math.max(1, math.floor(math.max(math.abs(bx - ax), math.abs(by - ay)) / math.max(1, halo / 2)))
+                for step = 0, steps do
+                    dot(target, math.floor(ax + (bx - ax) * step / steps), math.floor(ay + (by - ay) * step / steps), halo, WHITE)
+                end
+            end
+        end
         for i = 1, #points - 1 do
             local ax, ay = to(points[i][1], points[i][2])
             local bx, by = to(points[i + 1][1], points[i + 1][2])
@@ -1703,6 +1740,7 @@ function RideScreen:settingsContent(page)
         end
         local rows = {
             toggle("Night mode at sunset", "Dark screen and light on after dark", "ridedisplay_auto_night"),
+            toggle("Street map", "Side streets behind your route (the phone sends them)", "ridedisplay_streets"),
             toggle("Keep awake while riding", "Applies the next time the display opens", "ridedisplay_keep_awake"),
             toggle("Start when I join Wi-Fi", "Opens the display when a ride is running", "ridedisplay_auto_open"),
             { label = "Turn the screen", sub = "A quarter turn, like the rotate button", value = "↻", action = "settings/rotate" },
