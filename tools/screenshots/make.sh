@@ -76,6 +76,8 @@ shot apps      apps.png       $W $H 0 apps
 shot placeask  place-ask.png  $W $H 0 placeask
 shot bike      bike.png       $W $H 0
 shot bikepick  bike-picker.png $W $H 0 bike
+shot bikemore  bike-more.png  $W $H 0
+shot bikemore  bike-places.png $W $H 0 places/more
 shot settings  settings.png   $W $H 0 settings
 shot sosbutton sos-button.png $W $H 0
 shot soscountdown sos-countdown.png $W $H 0

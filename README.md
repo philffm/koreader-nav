@@ -108,7 +108,7 @@ How the pieces fit and how features stay together: [docs/architecture.md](docs/a
 - **Night mode** at sunset, **rotate** in four directions, **glove buttons**: page-forward = play/pause,
   page-back = next (Kindle Oasis, Kobo Libra and Bluetooth page-turn remotes).
 - **Auto start**: starting a route on the phone starts Velin, and the reader opens Velin when it joins the hotspot.
-- **My bike**: pick your own bike (with its type) or a shared one on the ready screen; the choice is remembered per city. For a shared bike the nearest stations show with bikes, docks and a Walk button for each map app.
+- **My bike**: pick your own bike (with its type) or a shared one on the ready screen; the choice is remembered per city. For a shared bike the nearest two stations show below your places, one row each with bikes, docks and one Walk button (the map app is chosen in Screen settings, "Walk with"). With more places than fit, the last cell says "More places".
 - **Settings on the reader**: the gear on the ready screen opens big pages for the phone connection (with a keypad), night mode, staying awake and rotation.
 - Stays awake while riding; redraws only what changed, with a full e-ink refresh now and then.
 

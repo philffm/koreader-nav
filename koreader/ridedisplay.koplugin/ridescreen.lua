@@ -319,6 +319,9 @@ function RideScreen:onTapControl(_, ges)
         if self.on_scan then self.on_scan() end
     elseif action == "settings" or (action and action:match("^settings/")) then
         self:onSettingsTap(action)
+    elseif action == "places/more" or action == "places/back" then
+        self.places_all = action == "places/more"
+        self:show(self.model, true)
     elseif action == "bike" then
         self.bike_until = not self.model.bikepick and os.time() + 60 or nil
         self:poll()
@@ -1547,44 +1550,54 @@ end
 function RideScreen:buildStatus(model, h, y)
     local w = self.dimen.w
     local short = math.min(w, self.dimen.h)
+    local has_places = model.places and #model.places > 0
     local col = VerticalGroup:new{
         align = "center",
-        TextWidget:new{ text = model.title, face = face(BOLD, 0.09) },
-        VerticalSpan:new{ width = math.floor(short * 0.02) },
-        TextBoxWidget:new{ text = model.detail or "", face = face(REGULAR, 0.045),
-            width = math.floor(w * 0.8), alignment = "center" },
+        TextWidget:new{ text = model.title, face = face(BOLD, has_places and 0.07 or 0.09) },
     }
+    -- With places the screen says what to do by showing them: no intro line.
+    if not has_places then
+        table.insert(col, VerticalSpan:new{ width = math.floor(short * 0.02) })
+        table.insert(col, TextBoxWidget:new{ text = model.detail or "", face = face(REGULAR, 0.045),
+            width = math.floor(w * 0.8), alignment = "center" })
+    end
     if model.summary then
         col = Card:new{ width = w - 2 * self:margin(), height = math.floor(short * 0.3),
             radius = math.floor(short * 0.06), invert = true, child = col }
     end
-    -- "My bike": a black pill with the bike and the name, and for a shared bike the stations nearby:
-    -- a heading, then per station its name, a row of boxes (bikes), the numbers and one Walk button per map app.
+    -- "My bike": a black pill with the bike and the name, and for a shared bike the nearest stations, two at most,
+    -- one row each: name and numbers, a row of boxes (bikes) and one Walk button. Which map app Walk opens is
+    -- chosen in the settings ("Walk with").
     local chip_h, chip_block = 0, nil
+    local function walkApp(apps)
+        local want = G_reader_settings:readSetting("ridedisplay_walk_app")
+        for _, a in ipairs(apps) do if a.id == want then return a end end
+        return apps[1]
+    end
     if model.bike then
-        local bp, bgap = math.floor(short * 0.06), math.floor(short * 0.025)
-        local ch = math.floor(short * 0.13)
-        local b = { ch = ch, bp = bp, gap = bgap, sh = math.floor(short * 0.12), stations = {} }
+        local bp, bgap = math.floor(short * 0.06), math.floor(short * 0.02)
+        local ch = math.floor(short * 0.12)
+        local b = { ch = ch, bp = bp, gap = bgap, sh = math.floor(short * 0.1), walk_w = math.floor(w * 0.27), stations = {} }
         local h_total = ch + bgap
         if model.bike.note then
             b.note = TextWidget:new{ text = model.bike.note, face = face(REGULAR, 0.036), max_width = w - 2 * bp }
             h_total = h_total + b.note:getSize().h + bgap
         end
-        if #(model.bike.near or {}) > 0 then
-            b.heading = TextWidget:new{ text = "Free bikes near you", face = face(BOLD, 0.038), max_width = w - 2 * bp }
-            h_total = h_total + b.heading:getSize().h + bgap
-        end
+        b.app = walkApp(model.bike.apps or {})
         for si, st in ipairs(model.bike.near or {}) do
-            if si > 2 then break end -- what fits: two stations, the rest is not scrolled to
-            local numbers = TextWidget:new{ text = string.format("%d bikes · %d docks", st.bikes or 0, st.free or 0), face = face(REGULAR, 0.034) }
-            local name = TextWidget:new{ text = st.name or st.text, face = face(BOLD, 0.042), max_width = w - 2 * bp - numbers:getSize().w - bgap }
+            if si > 2 then break end
+            local text_w = w - 2 * bp - b.walk_w - bgap
+            local name = TextWidget:new{ text = st.name or st.text, face = face(BOLD, 0.04), max_width = text_w }
+            local sub = TextWidget:new{ text = string.format("%d bikes · %d docks", st.bikes or 0, st.free or 0),
+                face = face(REGULAR, 0.032), max_width = text_w }
             local total = math.max(1, (st.bikes or 0) + (st.free or 0))
-            local gauge = Gauge:new{ width = w - 2 * bp, height = math.floor(short * 0.05), total = 12,
+            local gauge = Gauge:new{ width = text_w, height = math.floor(short * 0.03), total = 12,
                 filled = math.floor((st.bikes or 0) / total * 12 + 0.5) }
-            local sub = numbers
             local rule = Rule:new{ width = w - 2 * bp, height = math.max(2, self.line) }
-            local height = rule:getSize().h + bgap + math.max(name:getSize().h, sub:getSize().h) + bgap + gauge.height + bgap + b.sh + bgap
-            b.stations[#b.stations + 1] = { st = st, name = name, gauge = gauge, sub = sub, rule = rule, h = height }
+            local text_h = name:getSize().h + sub:getSize().h + gauge.height + bgap
+            local row_h = math.max(text_h, b.sh)
+            local height = rule:getSize().h + bgap + row_h + bgap
+            b.stations[#b.stations + 1] = { st = st, name = name, sub = sub, gauge = gauge, rule = rule, text_w = text_w, row_h = row_h, h = height }
             h_total = h_total + height
         end
         b.h = h_total
@@ -1593,49 +1606,30 @@ function RideScreen:buildStatus(model, h, y)
     local function chipWidget(x_top)
         local b = chip_block
         local g = VerticalGroup:new{ align = "center" }
-        -- The pill: bike, name, a caret. Tapping it opens the picker.
         local pill_w = math.floor(w * 0.74)
         local m = math.floor(b.ch * 0.08)
         local label = TextWidget:new{ text = model.bike.chip, face = face(BOLD, 0.045), max_width = pill_w - b.ch * 2 }
         local caret = TextWidget:new{ text = "▾", face = face(BOLD, 0.045) }
         local row = HorizontalGroup:new{ align = "center", self:icon(model.bike.icon or "bike_city", math.floor(b.ch * 0.6)),
-            HorizontalSpan:new{ width = math.floor(b.gap) }, label, HorizontalSpan:new{ width = math.floor(b.gap) }, caret }
+            HorizontalSpan:new{ width = b.gap }, label, HorizontalSpan:new{ width = b.gap }, caret }
         table.insert(self.regions, { x = math.floor((w - pill_w) / 2), y = x_top, w = pill_w, h = b.ch, action = "bike" })
         table.insert(g, CenterContainer:new{ dimen = Geom:new{ w = w, h = b.ch }, Card:new{ width = pill_w, height = b.ch - 2 * m,
             radius = math.floor((b.ch - 2 * m) / 2), border = self.line * 2, invert = true, child = row } })
         local sy = x_top + b.ch
-        local function add(widget, height, left)
-            if left then
-                table.insert(g, HorizontalGroup:new{ HorizontalSpan:new{ width = b.bp }, widget })
-                table.insert(g, VerticalSpan:new{ width = 0 })
-            else table.insert(g, widget) end
+        local function gap() table.insert(g, VerticalSpan:new{ width = b.gap }); sy = sy + b.gap end
+        local function left(widget, height)
+            table.insert(g, HorizontalGroup:new{ HorizontalSpan:new{ width = b.bp }, widget })
             sy = sy + height
         end
-        local function gap() table.insert(g, VerticalSpan:new{ width = b.gap }); sy = sy + b.gap end
         gap()
-        if b.note then add(b.note, b.note:getSize().h, true); gap() end
-        if b.heading then add(b.heading, b.heading:getSize().h, true); gap() end
-        local apps = model.bike.apps or {}
+        if b.note then left(b.note, b.note:getSize().h); gap() end
         for _, e in ipairs(b.stations) do
-            add(e.rule, e.rule:getSize().h, true); gap()
-            local line_h = math.max(e.name:getSize().h, e.sub:getSize().h)
-            table.insert(g, HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = b.bp }, e.name,
-                HorizontalSpan:new{ width = w - 2 * b.bp - e.name:getSize().w - e.sub:getSize().w }, e.sub })
-            sy = sy + line_h; gap()
-            add(e.gauge, e.gauge.height, true); gap()
-            local n = math.max(1, #apps)
-            local gap2 = math.floor(b.gap / 2)
-            local bw = math.floor((w - 2 * b.bp - (n - 1) * gap2) / n)
-            local brow = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = b.bp } }
-            for i = 1, n do
-                local app = apps[i]
-                local action = "bike/go/" .. e.st.id .. (app and ("/" .. app.id) or "")
-                if i > 1 then table.insert(brow, HorizontalSpan:new{ width = gap2 }) end
-                table.insert(brow, self:button("Walk" .. ((app and n > 1) and (" · " .. app.name) or ""), bw, b.sh,
-                    b.bp + (i - 1) * (bw + gap2), sy, action, false))
-            end
-            table.insert(g, brow)
-            sy = sy + b.sh
+            left(e.rule, e.rule:getSize().h); gap()
+            local action = "bike/go/" .. e.st.id .. (b.app and ("/" .. b.app.id) or "")
+            local walk = self:button("Walk", b.walk_w, b.sh, b.bp + e.text_w + b.gap, sy + math.floor((e.row_h - b.sh) / 2), action, false)
+            table.insert(g, HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = b.bp },
+                VerticalGroup:new{ align = "left", e.name, e.sub, e.gauge }, HorizontalSpan:new{ width = b.gap }, walk })
+            sy = sy + e.row_h
             gap()
         end
         return g
@@ -1660,30 +1654,54 @@ function RideScreen:buildStatus(model, h, y)
         return CenterContainer:new{ dimen = Geom:new{ w = w, h = h }, col }
     end
 
-    -- Saved places as big buttons, two per row: tap to start a cycling route in CoMaps.
-    local pad = math.floor(short * 0.04)
-    local gap = math.floor(short * 0.03)
+    -- Saved places first, two per row: tap to start a cycling route. Below them the bike chip and its stations.
+    -- When not all places fit, the last cell says "More places" and opens the full list.
+    local pad = math.floor(short * 0.03)
+    local gap = math.floor(short * 0.025)
     local bw = math.floor((w - 2 * pad - gap) / 2)
-    local bh = math.floor(short * 0.15)
+    local bh = math.floor(short * 0.14)
     local title_h = col:getSize().h
     local hint
     if not model.can_open_apps then
         hint = TextBoxWidget:new{ text = "To start routes from here, allow “opening apps” in Velin.",
             face = face(REGULAR, 0.035), width = w - 2 * pad, alignment = "center" }
     end
-    local rows = math.ceil(#model.places / 2)
+    local hint_h = hint and (pad + hint:getSize().h) or 0
+    local n = #model.places
+    local rows, more, back
+    local show_all = self.places_all and n > 0
+    if show_all then
+        -- The whole list, and a button back.
+        local avail = math.floor((h - title_h - 3 * pad - bh + gap) / (bh + gap))
+        rows = math.max(1, math.min(math.ceil(n / 2), avail))
+        back = true
+    else
+        local reserve = title_h + pad + (chip_block and (chip_h + pad) or 0) + hint_h
+        local fit = math.max(2, math.floor((h - reserve + gap) / (bh + gap)))
+        rows = math.min(math.ceil(n / 2), fit)
+        more = math.ceil(n / 2) > fit
+    end
+    local cells = rows * 2
     local grid_h = rows * bh + (rows - 1) * gap
-    local total = title_h + pad + grid_h + (hint and (pad + hint:getSize().h) or 0) + (chip_block and (chip_h + pad) or 0)
-    local top = y + math.max(0, math.floor((h - total) / 2))
+    local show_chip = chip_block and not show_all
+    local total = title_h + pad + grid_h + (back and (pad + bh) or 0) + (show_chip and (chip_h + pad) or 0) + hint_h
+    -- With the bikes below, start at the top; without them the list sits in the middle.
+    local top = y + math.max(0, (chip_block or more) and math.min(pad, math.floor((h - total) / 2)) or math.floor((h - total) / 2))
     local grid = VerticalGroup:new{ align = "left" }
-    local gy = top + title_h + pad + (chip_block and (chip_h + pad) or 0)
+    local gy = top + title_h + pad
     for r = 1, rows do
         local row = HorizontalGroup:new{ align = "center" }
         for c = 1, 2 do
             local i = (r - 1) * 2 + c
-            if model.places[i] then
-                local x = pad + (c - 1) * (bw + gap)
-                table.insert(row, self:button(model.places[i], bw, bh, x, gy, "route/" .. (i - 1), true))
+            local x = pad + (c - 1) * (bw + gap)
+            local btn
+            if more and i == cells then
+                btn = self:button("More places ›", bw, bh, x, gy, "places/more", true)
+            elseif model.places[i] then
+                btn = self:button(model.places[i], bw, bh, x, gy, "route/" .. (i - 1), true)
+            end
+            if btn then
+                table.insert(row, btn)
                 if c == 1 then table.insert(row, HorizontalSpan:new{ width = gap }) end
             end
         end
@@ -1691,12 +1709,15 @@ function RideScreen:buildStatus(model, h, y)
         if r < rows then table.insert(grid, VerticalSpan:new{ width = gap }) end
         gy = gy + bh + gap
     end
-    local all = VerticalGroup:new{ align = "center", col, VerticalSpan:new{ width = pad } }
-    if chip_block then
-        table.insert(all, chipWidget(top + title_h + pad))
+    local all = VerticalGroup:new{ align = "center", col, VerticalSpan:new{ width = pad }, grid }
+    if back then
         table.insert(all, VerticalSpan:new{ width = pad })
+        table.insert(all, self:button("Back", w - 2 * pad, bh, pad, gy - gap + pad, "places/back", false))
     end
-    table.insert(all, grid)
+    if show_chip then
+        table.insert(all, VerticalSpan:new{ width = pad })
+        table.insert(all, chipWidget(top + title_h + pad + grid_h + pad))
+    end
     if hint then
         table.insert(all, VerticalSpan:new{ width = pad })
         table.insert(all, hint)
@@ -1754,9 +1775,20 @@ function RideScreen:settingsContent(page)
             toggle("Start when I join Wi-Fi", "Opens the display when a ride is running", "ridedisplay_auto_open"),
             { label = "Turn the screen", sub = "A quarter turn, like the rotate button", value = "↻", action = "settings/rotate" },
         }
+        local walk = self:walkRow()
+        if walk then table.insert(rows, 1, walk) end
         for i = #light, 1, -1 do table.insert(rows, 1, light[i]) end
         return "Screen", rows
     end
+end
+
+-- "Walk with": which map app the Walk button on a bike station opens (only when there is a choice).
+function RideScreen:walkRow()
+    local apps = self.model and self.model.bike and self.model.bike.apps or {}
+    if #apps < 2 then return nil end
+    local want, name = G_reader_settings:readSetting("ridedisplay_walk_app"), apps[1].name
+    for _, a in ipairs(apps) do if a.id == want then name = a.name end end
+    return { label = "Walk with", sub = name, value = "›", action = "settings/cycle/walk" }
 end
 
 function RideScreen:onSettingsTap(action)
@@ -1769,6 +1801,12 @@ function RideScreen:onSettingsTap(action)
         else self.settings_page = "home" end
     elseif verb == "go" then
         self.settings_page = arg
+    elseif verb == "cycle" and arg == "walk" then
+        local apps = self.model and self.model.bike and self.model.bike.apps or {}
+        local want, idx = G_reader_settings:readSetting("ridedisplay_walk_app"), 1
+        for i, a in ipairs(apps) do if a.id == want then idx = i end end
+        if #apps > 0 then G_reader_settings:saveSetting("ridedisplay_walk_app", apps[idx % #apps + 1].id) end
+        if G_reader_settings.flush then G_reader_settings:flush() end
     elseif verb == "cycle" and arg == "streets" then
         G_reader_settings:saveSetting("ridedisplay_street_level", NavState.nextStreetLevel(NavState.streetLevel(G_reader_settings)))
         if G_reader_settings.flush then G_reader_settings:flush() end
@@ -2234,6 +2272,7 @@ end
 
 function RideScreen:build(model)
     self.regions = {}
+    if model.mode ~= "message" or not model.places then self.places_all = nil end
     if self.settings_page then
         -- A white sheet over the whole screen: the pages draw no background of their own.
         return Sheet:new{ dimen = self.dimen:copy(), child = self:buildSettings() }

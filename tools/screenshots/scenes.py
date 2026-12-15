@@ -32,11 +32,13 @@ def scene(name):
     elif name == "ready":
         s = dict(v=1, status="idle", source="app.comaps", session_state="RouteNotStarted", **COMMON, media=MUSIC)
         s.update(places=["Home", "Work", "Bakery", "Lake"], rain="Rain in 30 min", strava=None)
-    elif name in ("bike", "bikepick"):  # ready screen with "My bike": a shared bike in a city with stations
+    elif name in ("bike", "bikepick", "bikemore"):  # ready screen with "My bike": a shared bike in a city with stations
         s = dict(v=1, status="idle", source="app.comaps", session_state="RouteNotStarted", **COMMON, media=MUSIC)
         s.update(places=["Home", "Work", "Bakery"], strava=None, bike=dict(kind="shared", type="city", shared_here=True, city="Valencia", remember=True,
                  apps=[dict(id="comaps", name="CoMaps"), dict(id="google", name="Google Maps")],
                  near=[dict(id="a1", name="Plaza del Ayuntamiento", bikes=7, free=5, m=120), dict(id="b2", name="Calle Colón", bikes=3, free=9, m=260)]))
+        if name == "bikemore":  # more places than fit: the last cell says "More places"
+            s["places"] = ["Home", "Work", "Bakery", "Lake", "Dentist", "Studio", "Parents", "Gym"]
     elif name == "sosbutton":  # the emergency button is set up: a ring in the header
         s.update(sos=dict(ready=True, phase="idle"))
     elif name == "soscountdown":
