@@ -367,7 +367,15 @@ static void draw(void) {
       w = digits(dist, 0, 0, 34, false);
       digits(dist, 76, KTITLE + top + 2, 34, true);
       kText(unit, 76 + w + 6, KTITLE + top + 14, largeBoldFont, false);
-      if (ninstr) { char ln[60]; StrNCopy(ln, instr[0], sizeof(ln) - 1); ln[sizeof(ln) - 1] = 0; kText(ln, 76, KTITLE + top + 40, stdFont, false); }
+      if (ninstr) {   // "Turn left onto" and the street on one line, cut to the room
+        char ln[80];
+        UInt16 n;
+        StrNCopy(ln, instr[0], sizeof(ln) - 1); ln[sizeof(ln) - 1] = 0;
+        if (ninstr > 1 && StrLen(ln) + StrLen(instr[1]) + 2 < sizeof(ln)) { StrCat(ln, " "); StrCat(ln, instr[1]); }
+        n = StrLen(ln);
+        while (n && kTextW(ln, stdFont) > W - 84) ln[--n] = 0;
+        kText(ln, 76, KTITLE + top + 40, stdFont, false);
+      }
       y = H - 118;   // the numbers above the music row
     }
     else {
@@ -387,7 +395,7 @@ static void draw(void) {
     for (i = 0; !(mapped && (hasCall || hasMsg)) && i < ncell; i++) {   // to go, arrive, street or speed
       Coord cw = W / ncell, x = i * cw;
       kText(cellL[i], x + 8, y + 2, stdFont, false);
-      if (!StrCompare(cellA[i], "strava")) button(B_STRAVA, "Start", x + 6, y + 18, cw - 12, 28, false);
+      if (!StrCompare(cellA[i], "strava")) button(B_STRAVA, "Start", x + 6, y + 22, cw - 12, 26, false);
       else {
         FontID old = FntSetFont(largeBoldFont);
         UInt16 len = StrLen(cellV[i]);
