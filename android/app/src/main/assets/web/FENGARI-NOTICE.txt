@@ -1,0 +1,1 @@
+Fengari (fengari-web.js) is MIT licensed, (c) Daurnimator and contributors: https://github.com/fengari-lua/fengari
