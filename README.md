@@ -159,7 +159,7 @@ With **Auto start** on (the default), you never need to open Velin again: starti
 
 1. Unzip the plugin and copy the `ridedisplay.koplugin` folder into KOReader's `plugins/` folder (on a Kindle: `koreader/plugins/`) and restart KOReader.
 2. Join the phone's hotspot.
-3. Start a route on the phone. The ride display opens by itself, or open it from Tools → **Velin** → **Start Velin**.
+3. Start a route on the phone. The ride display opens by itself, or open it from Tools → **Velin Ride Navigation** → **Start Velin Ride**.
 4. To close: tap **×**, hold anywhere, or press Back.
 
 **Updates:** once a day, when you open Velin and the reader has internet (not while navigating), the plugin looks for a newer release on GitHub. If there is one, *Velin → Update* (or the small bar on the Ready screen) asks first, downloads it, checks it against the release's `.sha256` file and keeps the old version for *Undo last update*. Switch the daily look off under *Velin → Check for updates*.

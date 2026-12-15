@@ -41,7 +41,7 @@ function RideDisplay:init()
     -- put it back now, so the reader does not stay inverted.
     UIManager:scheduleIn(2, function() self:recoverNight() end)
     Dispatcher:registerAction("ridedisplay_start", {
-        category = "none", event = "StartRideDisplay", title = _("Start Velin"), general = true,
+        category = "none", event = "StartRideDisplay", title = _("Start Velin Ride"), general = true,
     })
     self.ui.menu:registerToMainMenu(self)
     self.auto_open_task = function() self:autoOpenCheck() end
@@ -203,7 +203,7 @@ function RideDisplay:fetch()
         return nil, _("Can't reach Velin at ") .. url
     end
     if code == 401 then
-        return nil, _("Enter the pairing code from Velin: menu, Velin Navigation, Pairing code.")
+        return nil, _("Enter the pairing code from Velin: menu, Velin Ride Navigation, Pairing code.")
     end
     if code ~= 200 then
         return nil, _("Velin answered ") .. tostring(code)
@@ -658,7 +658,7 @@ function RideDisplay:installUpdate(info)
         local ok, done, err = pcall(self.install, self, info)
         UIManager:close(msg)
         if ok and done then
-            self:askRestart(_("Updated to ") .. info.version .. _(".\nRestart KOReader to use it.\nIf something is wrong afterwards: Velin Navigation, Undo last update."))
+            self:askRestart(_("Updated to ") .. info.version .. _(".\nRestart KOReader to use it.\nIf something is wrong afterwards: Velin Ride Navigation, Undo last update."))
         else
             logger.warn("RideDisplay: update failed", ok and err or done)
             say(_("Update failed: ") .. tostring(ok and err or done) .. _("\nYour version is unchanged."), 8)
@@ -714,11 +714,11 @@ end
 
 function RideDisplay:addToMainMenu(menu_items)
     menu_items.ridedisplay = {
-        text = _("Velin Navigation"),
+        text = _("Velin Ride Navigation"),
         sorting_hint = "tools",
         sub_item_table = {
             {
-                text = _("Start Velin"),
+                text = _("Start Velin Ride"),
                 callback = function() self:onStartRideDisplay() end,
             },
             {

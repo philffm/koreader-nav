@@ -30,7 +30,7 @@ END
 ALERT ID AboutAlert
 INFORMATION
 BEGIN
-  TITLE "About Ride"
+  TITLE "About Velin Ride"
   MESSAGE "A bike display for Velin, the Android app of velin-nav (github.com/philffm/velin-nav): join the phone's hotspot and put in the pairing code. Set up in KOReader already? Nothing to do.\n\nWritten for PumpkinOS on Kindle. GPL-3.0; the display logic is velin-nav's, AGPL-3.0."
   BUTTONS "OK"
 END
