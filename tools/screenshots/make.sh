@@ -67,6 +67,9 @@ shot map       arrow.png      $W $H 0 map
 shot places    places.png     $W $H 0 places
 shot queue     queue.png      $W $H 0 queue
 shot docks     dock-ask.png   $W $H 0 dockask
+shot docksmap  docks-map.png   $W $H 0
+shot docksmap  docks-ask.png   $W $H 0 dockask/c3
+shot docksarrow docks-arrow.png $W $H 0 map
 shot arrived   arrived.png    $W $H 0
 shot climb     climb.png      $W $H 0
 shot long      long.png       $W $H 0

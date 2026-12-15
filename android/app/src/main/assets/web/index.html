@@ -79,6 +79,8 @@ function mapSvg(path) {
   if (pts.length < 2) return "";
   var maxY = 1, maxX = 1;
   pts.forEach(function (p) { maxY = Math.max(maxY, p[1]); maxX = Math.max(maxX, Math.abs(p[0])); });
+  // The stations around the goal belong in the picture too.
+  (path.docks || []).forEach(function (k) { maxY = Math.max(maxY, Math.min(k.y + 30, maxY * 1.4)); maxX = Math.max(maxX, Math.min(Math.abs(k.x) + 30, maxX * 2)); });
   var W = 380, H = 460, s = Math.min((H - 90) / maxY, (W / 2 - 24) / maxX, 2);
   function X(v) { return (W / 2 + v * s).toFixed(1); } function Y(v) { return (H - 50 - v * s).toFixed(1); }
   var d = pts.map(function (p, i) { return (i ? "L" : "M") + X(p[0]) + " " + Y(p[1]); }).join("");
@@ -90,11 +92,18 @@ function mapSvg(path) {
       '" fill="none" stroke="#000" stroke-width="' + (r.major ? 3 : 1.6) + '" stroke-linecap="round" stroke-linejoin="round"/>';
   });
   var turn = path.turn ? '<circle cx="' + X(path.turn[0]) + '" cy="' + Y(path.turn[1]) + '" r="14" fill="#fff" stroke="#000" stroke-width="6"/>' : "";
+  // Stations: a black dot with the free docks in it (a ring and 0 when none), the suggested one ringed. Tap to ask.
+  var docks = (path.docks || []).map(function (k) {
+    var cx = Math.max(24, Math.min(W - 24, X(k.x))), cy = Math.max(24, Math.min(H - 24, Y(k.y))), full = k.free > 0;
+    return '<g onclick="event.stopPropagation();dockAsk=\'' + esc(k.id) + '\';draw()">' + (k.best ? '<circle cx="' + cx + '" cy="' + cy + '" r="30" fill="#fff" stroke="#000" stroke-width="4"/>' : "") +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="21" fill="' + (full ? "#000" : "#fff") + '" stroke="' + (full ? "#fff" : "#000") + '" stroke-width="3"' + (full ? "" : ' stroke-dasharray="4 3"') + '/>' +
+      '<text x="' + cx + '" y="' + (cy + 8) + '" text-anchor="middle" font-size="24" font-weight="800" fill="' + (full ? "#fff" : "#000") + '" font-family="sans-serif">' + k.free + '</text></g>';
+  }).join("");
   var me = '<path d="M' + (W / 2) + ' ' + (H - 76) + 'l16 34l-16-8l-16 8z" fill="#000" stroke="#fff" stroke-width="4"/>';
   var lab = { all: "All streets", main: "Main streets", off: "No streets" }[level];
   return '<div class="mapw"><span class="maplab">' + lab + '</span><div class="map" onclick="cycleStreets()"><svg viewBox="0 0 ' + W + ' ' + H +
     '" preserveAspectRatio="xMidYMax meet">' + st + '<path d="' + d + '" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/><path d="' + d +
-    '" fill="none" stroke="#000" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>' + turn + me + '</svg></div></div>';
+    '" fill="none" stroke="#000" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>' + turn + docks + me + '</svg></div></div>';
 }
 function cycleStreets() { level = levelKeys[(levelKeys.indexOf(level) + 1) % 3]; localStorage.setItem("velin_streets", level); shown = ""; poll(); }
 
@@ -199,16 +208,20 @@ function draw() {
     if (m.banner) h += '<div class="banner">' + esc(m.banner) + '</div>';
     if (m.marks && m.marks.length) {
       h += '<div class="marks">' + m.marks.map(function (k) {
+        if (k.kind === "dock") return '<button onclick="dockAsk=\'' + esc(k.id) + '\';draw()"><b style="background:#000;color:#fff;border-radius:50%;min-width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center">' + esc(k.free) + '</b>' + esc(k.dist) + '</button>';
         return '<button onclick="' + (k.id ? "ask('" + esc(k.id) + "')" : "") + '"><img src="/assets/icons/poi_' + esc(k.kind) + '.svg" alt="" onerror="this.style.display=\'none\'">' + esc(k.dist) + '</button>';
       }).join("") + '</div>';
     }
-    if (m.docks) {
-      h += '<div class="list" style="flex:1"><div class="station">Docks at your destination</div>' + m.docks.rows.map(function (d) {
+    if (m.docks && !m.docks.on_map && !m.docks.badges) {
+      h += '<div class="list" style="flex:1"><div class="station">Docks at your destination</div>' + m.docks.rows.slice(0, 3).map(function (d) {
         return '<button onclick="dockAsk=\'' + esc(d.id) + '\';draw()"><span><b>' + esc(d.free) + '</b> free · ' + esc(d.name) + '<br><small>' + esc(d.bikes) + ' bikes · ' + esc(d.goal) + ' from goal</small></span><span class="fill" style="background:#000;color:#fff;border-radius:16px;padding:6px 14px">Go</span></button>';
       }).join("") + '</div>';
     } else {
       var map = m.path ? mapSvg(m.path) : "";
       h += map || '<div class="grow1"></div>';
+      var best = null;
+      if (m.docks && m.docks.on_map) m.docks.rows.forEach(function (d) { if (d.id === m.docks.best) best = d; });
+      if (best) h += '<div class="row" style="align-items:center;margin:6px 14px"><div class="station" style="flex:1;text-align:left"><b>' + esc(best.name) + '</b><br><small>' + esc(best.free) + ' free · ' + esc(best.goal) + ' from goal</small></div>' + btn("Go", "dock/" + best.id, "fill") + '</div>';
     }
     if (m.progress != null) h += '<div class="progress"><i style="width:' + Math.round(m.progress * 100) + '%"></i></div>';
     h += '<div class="cells">' + (m.cells || []).map(function (c) {

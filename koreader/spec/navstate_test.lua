@@ -298,6 +298,31 @@ local dm = NavState.model(ds)
 check("plain ids only", #dm.docks.rows, 1)
 check("no boxes with docks", dm.marks, nil)
 check("not asked yet", dm.confirm, nil)
+
+-- Stations on the map: dots with the free docks, the best one suggested; badges in the arrow view.
+local dmap = { status = "navigating", dist_to_turn = "200 m", display = { "pois", "map" },
+    path = { points = { { 0, 0 }, { 0, 200 } } },
+    docks = { updated = "21:34", list = {
+        { id = "a1", name = "A", free = 8, bikes = 7, goal_m = 170, at = { -110, 235 } },
+        { id = "b2", name = "B", free = 8, bikes = 5, goal_m = 120, at = { 95, 190 } },
+        { id = "c3", name = "C", free = 0, bikes = 22, goal_m = 140, at = { -150, 120 } } } } }
+local mm = NavState.model(dmap)
+check("docks on the map", mm.docks.on_map, true)
+check("best: most free, nearer on a tie", mm.docks.best, "b2")
+check("dots on the path", #mm.path.docks, 3)
+check("dot position", mm.path.docks[1].x, -110)
+check("only the best is ringed", (mm.path.docks[1].best == false) and mm.path.docks[2].best, true)
+check("no badges on the map", mm.marks, nil)
+local ma = NavState.model(dmap, nil, { arrow_view = true })
+check("arrow view: not on the map", ma.docks.on_map, nil)
+check("arrow view: badges", ma.docks.badges, true)
+check("badge for a free station, none for a full one", #ma.marks, 2)
+check("badge kind and number", ma.marks[1].kind .. ma.marks[1].free, "dock8")
+check("badge asks about the dock", ma.marks[1].id ~= nil, true)
+dmap.docks.list[1].at, dmap.docks.list[2].at, dmap.docks.list[3].at = nil, nil, nil
+local ml = NavState.model(dmap)
+check("no positions: the list as before", ml.docks.on_map == nil and ml.docks.badges == nil, true)
+check("best of none free", NavState.dockBest({ { free = 0, goal_m = 1 } }), nil)
 check("asked", NavState.model(ds, nil, { dock_ask = "ab12" }).confirm.name, "Colón")
 check("dock feedback", NavState.feedback("dock/ab12", true, dm), "Opening the route to Colón on your phone.")
 

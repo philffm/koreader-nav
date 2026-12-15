@@ -800,9 +800,11 @@ final class Ride {
         dockLog("showing the list, " + near.size() + " stations at the goal");
         JSONArray listed = new JSONArray();
         JSONArray served = new JSONArray(); // without the stations' positions
-        for (int i = 0; i < Math.min(3, near.size()); i++) {
+        for (int i = 0; i < Math.min(5, near.size()); i++) {
             listed.put(near.get(i));
             JSONObject copy = new JSONObject(near.get(i).toString());
+            // Metres right/ahead of the rider, so the reader can draw the station on its map; no coordinates leave.
+            if (frame != null) copy.put("at", frame.point(copy.optDouble("lat"), copy.optDouble("lon")));
             copy.remove("lat");
             copy.remove("lon");
             served.put(copy);

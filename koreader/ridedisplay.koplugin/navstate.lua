@@ -353,19 +353,56 @@ function NavState.profileModel(profile)
     return out
 end
 
---- The stations at the destination: { updated, rows = { id, name, free, bikes, goal } }.
+--- The stations at the destination: { updated, rows = { id, name, free, bikes, goal, goal_m, x, y } }.
+-- x, y (metres right/ahead of the rider) are there when the phone knows where the map is drawn from.
 function NavState.dockList(docks)
     if type(docks) ~= "table" or type(docks.list) ~= "table" then return nil end
     local rows = {}
     for _, d in ipairs(docks.list) do
         -- The id goes into a request path, so only plain ones are used.
-        if str(d.id):match("^[%w%-_]+$") and tonumber(d.free) and #rows < 3 then
+        if str(d.id):match("^[%w%-_]+$") and tonumber(d.free) and #rows < 5 then
+            local at = type(d.at) == "table" and { tonumber(d.at[1]), tonumber(d.at[2]) } or {}
             rows[#rows + 1] = { id = str(d.id), name = str(d.name), free = math.floor(tonumber(d.free)),
-                bikes = math.floor(tonumber(d.bikes) or 0), goal = metres(tonumber(d.goal_m) or 0) }
+                bikes = math.floor(tonumber(d.bikes) or 0), goal = metres(tonumber(d.goal_m) or 0),
+                goal_m = tonumber(d.goal_m) or 0, x = at[1], y = at[2] }
         end
     end
     if #rows == 0 then return nil end
     return { updated = str(docks.updated), rows = rows }
+end
+
+--- The station to suggest: the most free docks, the nearer to the goal on a tie; none when all are full.
+function NavState.dockBest(rows)
+    local best
+    for _, r in ipairs(rows or {}) do
+        if r.free > 0 and (not best or r.free > best.free or (r.free == best.free and r.goal_m < best.goal_m)) then best = r end
+    end
+    return best
+end
+
+--- Stations as badges around the arrow (for the big arrow view): up to three with free docks, nearest first.
+-- { slot, kind = "dock", free, dist, dir, id }. Where one lies is snapped to the five directions ahead.
+function NavState.dockMarks(rows)
+    local list = {}
+    for _, r in ipairs(rows or {}) do
+        if r.x and r.y then
+            list[#list + 1] = { r = r, d = math.sqrt(r.x * r.x + r.y * r.y) }
+        end
+    end
+    table.sort(list, function(a, b) return a.d < b.d end)
+    local marks, taken = {}, {}
+    for _, e in ipairs(list) do
+        if #marks < 3 and e.r.free > 0 then
+            local angle = math.deg(math.atan2(e.r.x, e.r.y)) -- 0 = straight ahead, positive = right
+            local dir = math.max(-90, math.min(90, math.floor(angle / 45 + (angle >= 0 and 0.5 or -0.5)) * 45))
+            local slot = SLOTS[dir]
+            if slot and not taken[slot] then
+                taken[slot] = true
+                marks[#marks + 1] = { slot = slot, kind = "dock", free = e.r.free, dist = metres(e.d), dir = dir, id = e.r.id }
+            end
+        end
+    end
+    return marks
 end
 
 local function xy(p)
@@ -802,8 +839,30 @@ function NavState.model(state, err, ctx)
         model.docks = NavState.dockList(state.docks)
         if model.docks then
             model.marks, model.notes = nil, nil -- the stations take that room
+            local mapped = false
             for _, row in ipairs(model.docks.rows) do
                 if row.id == ctx.dock_ask then model.confirm = row end
+                if row.x and row.y then mapped = true end
+            end
+            local best = NavState.dockBest(model.docks.rows)
+            if mapped and model.path and not ctx.arrow_view then
+                -- On the map: a dot with the number of free docks for each station, the best one suggested.
+                model.docks.on_map = true
+                model.docks.best = best and best.id or nil
+                model.path.docks = {}
+                for _, row in ipairs(model.docks.rows) do
+                    if row.x and row.y then
+                        model.path.docks[#model.path.docks + 1] = { id = row.id, x = row.x, y = row.y, free = row.free,
+                            best = best ~= nil and best.id == row.id }
+                    end
+                end
+            elseif mapped then
+                -- The big arrow without the map: badges around the arrow (free docks, distance, direction).
+                local marks = NavState.dockMarks(model.docks.rows)
+                if #marks > 0 then
+                    model.docks.badges = true
+                    model.marks = marks
+                end
             end
         end
     end

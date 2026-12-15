@@ -85,6 +85,11 @@ How the pieces fit and how features stay together: [docs/architecture.md](docs/a
 | <img src="docs/screenshots/docks.png" alt="Bike docks"> | <img src="docs/screenshots/dock-ask.png" alt="Ride to this dock?"> | <img src="docs/screenshots/queue.png" alt="Music queue"> |
 | Bike docks at your destination, with free docks, bikes and the distance to your goal; Go starts the route there. | Go on a dock asks first, and says the route in CoMaps is replaced. | Up next: the coming songs, with Close to go back. |
 
+| Docks on the map | Ride to this dock? | Docks in the arrow view |
+|---|---|---|
+| <img src="docs/screenshots/docks-map.png" alt="Bike docks as dots with free docks on the map"> | <img src="docs/screenshots/docks-ask.png" alt="Ride to this dock?"> | <img src="docs/screenshots/docks-arrow.png" alt="Bike docks as badges around the arrow"> |
+| Close to the goal the stations are dots on the map with the free docks in them (a ring and 0 when none); the best one is suggested under the map with Go. | A tap on a dot asks once: Yes switches the route, Keep my route closes it. | Without the map the same stations are badges around the arrow: free docks, distance, direction. |
+
 | Arrived | Strava | Long names |
 |---|---|---|
 | <img src="docs/screenshots/arrived.png" alt="Arrived"> | <img src="docs/screenshots/strava.png" alt="Strava"> | <img src="docs/screenshots/long.png" alt="Long names"> |

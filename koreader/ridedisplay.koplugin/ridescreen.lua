@@ -775,6 +775,10 @@ function RouteLine:paintTo(bb, x, y)
     for _, p in ipairs(self.path.points) do
         far, side = math.max(far, p[2]), math.max(side, math.abs(p[1]))
     end
+    -- The stations around the goal belong in the picture too (up to a point: a far one stays at the edge).
+    for _, d in ipairs(self.path.docks or {}) do
+        far, side = math.max(far, math.min(d.y + 30, far * 1.4)), math.max(side, math.min(math.abs(d.x) + 30, side * 2))
+    end
     local scale = math.min((h - 2 * margin) / far, (w / 2 - margin) / side)
     local function geometry(x0, y0)
         local ox, oy = x0 + w / 2, y0 + h - margin
@@ -913,6 +917,32 @@ function RouteLine:paintTo(bb, x, y)
             end
         end
         return true
+    end
+    -- Stations: a black dot with the free docks in it (dashed ring and 0 when none), the suggested one ringed.
+    local _, dot = geometry(x, y)
+    local rr = math.floor(t * 1.5)
+    for _, d in ipairs(self.path.docks or {}) do
+        local sx, sy = to(d.x, d.y)
+        sx = math.max(x + rr + 3, math.min(x + w - rr - 3, sx))
+        sy = math.max(y + rr + 3, math.min(y + h - rr - 3, sy))
+        local ring = math.max(3, math.floor(t / 4))
+        if d.best then dot(bb, sx, sy, rr + 3 * ring, BLACK); dot(bb, sx, sy, rr + 2 * ring, WHITE) end
+        if d.free > 0 then
+            dot(bb, sx, sy, rr + ring, WHITE)
+            dot(bb, sx, sy, rr, BLACK)
+        else
+            dot(bb, sx, sy, rr + ring, BLACK)
+            dot(bb, sx, sy, rr, WHITE)
+        end
+        local number = TextWidget:new{ text = tostring(d.free), face = face(BOLD, 0.045), fgcolor = d.free > 0 and WHITE or BLACK }
+        local nw, nh = number:getSize().w, number:getSize().h
+        number:paintTo(bb, sx - math.floor(nw / 2), sy - math.floor(nh / 2))
+        number:free()
+        table.insert(taken, { sx - rr - 2 * ring, sy - rr - 2 * ring, sx + rr + 2 * ring, sy + rr + 2 * ring })
+        if d.region then
+            local r = d.region
+            r.x, r.y, r.w, r.h = sx - rr - 2 * ring, sy - rr - 2 * ring, 2 * (rr + 2 * ring), 2 * (rr + 2 * ring)
+        end
     end
     for _, place in ipairs(self.path.places) do
         local sx, sy = to(place.x, place.y)
@@ -1098,6 +1128,9 @@ function RideScreen:placeTaps(path)
     for _, place in ipairs(path.places or {}) do
         if place.id then place.region = self:placeRegion(place.id) end
     end
+    for _, dock in ipairs(path.docks or {}) do
+        dock.region = self:placeRegion(dock.id, "dockask/")
+    end
     return path
 end
 
@@ -1109,7 +1142,12 @@ function RideScreen:buildMap(model, h, y)
     local top_h, strip_h = math.floor(short * 0.25), math.floor(short * 0.15) + self:riderHeight(model.progress)
     local note = model.notes and model.notes[1]
     local note_h = note and math.floor(short * 0.065) or 0
-    local bar_h = 0
+    -- The suggested station, one bar with Go under the map (the map's dots are for choosing another).
+    local best_row
+    if model.docks and model.docks.on_map and model.docks.best then
+        for _, r in ipairs(model.docks.rows) do if r.id == model.docks.best then best_row = r end end
+    end
+    local bar_h = best_row and math.floor(short * 0.12) or 0
     local map_h = h - top_h - strip_h - note_h - bar_h
     local text_w = math.floor(w * 0.62)
     local street = model.banner or (model.instruction:gsub("\n", " "))
@@ -1138,8 +1176,28 @@ function RideScreen:buildMap(model, h, y)
         note and CenterContainer:new{ dimen = Geom:new{ w = w, h = note_h },
             TextWidget:new{ text = note, face = face(BOLD, 0.038), max_width = w - 2 * pad } }
             or VerticalSpan:new{ width = 0 },
+        best_row and self:dockBar(best_row, w, bar_h, y + top_h + map_h + note_h) or VerticalSpan:new{ width = 0 },
         self:statsCard(model.cells, strip_h, model.progress),
     }
+end
+
+--- "Best dock: name · 8 free · 170 m from goal" and Go; Go starts the route there (the bar is the question).
+function RideScreen:dockBar(d, w, h, y)
+    local m = self:margin()
+    local short = math.min(w, self.dimen.h)
+    local pad = math.floor(short * 0.03)
+    local go_w = math.floor(short * 0.2)
+    local text_w = w - 2 * m - go_w - 3 * pad
+    local text = VerticalGroup:new{ align = "left",
+        TextWidget:new{ text = d.name, face = face(BOLD, 0.037), max_width = text_w },
+        TextWidget:new{ text = string.format("%d free · %s from goal", d.free, d.goal), face = face(REGULAR, 0.03), max_width = text_w },
+    }
+    local go = self:button("Go", go_w, h - m, w - m - go_w - pad, y + math.floor(m / 2), "dock/" .. d.id, false)
+    return CenterContainer:new{ dimen = Geom:new{ w = w, h = h },
+        Card:new{ width = w - 2 * m, height = h - m, radius = math.floor((h - m) / 2), border = self.line,
+            child = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = pad },
+                LeftContainer:new{ dimen = Geom:new{ w = text_w, h = h - m - 2 * self.line }, text },
+                HorizontalSpan:new{ width = pad }, go } } }
 end
 
 -- A filled height profile. The part before `done` is only outlined.
@@ -1199,8 +1257,8 @@ end
 
 --- One place: its symbol, which way, and how far.
 --- A tap area for a place, ahead of the larger areas around it. Filled in when painted.
-function RideScreen:placeRegion(id)
-    local region = { x = 0, y = 0, w = 0, h = 0, action = "placeask/" .. id }
+function RideScreen:placeRegion(id, prefix)
+    local region = { x = 0, y = 0, w = 0, h = 0, action = (prefix or "placeask/") .. id }
     table.insert(self.regions, 1, region)
     return region
 end
@@ -1208,18 +1266,30 @@ end
 function RideScreen:mark(mark, w, h)
     local card = self:markCard(mark, w, h)
     if not mark.id then return card end
+    if mark.kind == "dock" then
+        return TapSpot:new{ region = self:placeRegion(mark.id, "dockask/"), child = card }
+    end
     return TapSpot:new{ region = self:placeRegion(mark.id), child = card }
+end
+
+--- A station as a badge: a black disc with the free docks, the way to it and how far.
+function RideScreen:dockBadge(mark, h)
+    local disc = math.floor(h * 0.42)
+    local number = TextWidget:new{ text = tostring(mark.free), face = face(BOLD, 0.05) }
+    return CenterContainer:new{ dimen = Geom:new{ w = disc, h = disc },
+        Card:new{ width = disc, height = disc, radius = math.floor(disc / 2), invert = true, child = number } }
 end
 
 function RideScreen:markCard(mark, w, h)
     local line = self.line
     local icon = math.floor(h * 0.42)
+    local picture = function() return mark.kind == "dock" and self:dockBadge(mark, h) or self:icon("poi_" .. mark.kind, icon) end
     return Card:new{ width = w, height = h, radius = math.floor(h * 0.28), border = line,
         child = VerticalGroup:new{
             align = "center",
-            mark.dir and HorizontalGroup:new{ align = "center", self:icon("poi_" .. mark.kind, icon),
+            mark.dir and HorizontalGroup:new{ align = "center", picture(),
                 HorizontalSpan:new{ width = line * 3 }, self:icon(direction(mark.dir), math.floor(icon * 0.8)) }
-                or self:icon("poi_" .. mark.kind, icon),
+                or picture(),
             TextWidget:new{ text = mark.dist, face = face(BOLD, 0.04), max_width = w - 4 * line },
         } }
 end
@@ -2077,7 +2147,7 @@ function RideScreen:buildNav(model, h, compact, y)
     end
 
     -- Close to the goal the stations go where the notes were, and the arrow moves aside.
-    if model.docks and not compact then
+    if model.docks and not model.docks.on_map and not model.docks.badges and not compact then
         compact = true
         preview, row_places, row_h = nil, nil, 0 -- the stations get the room
         profile, bar_h = nil, 0
@@ -2321,7 +2391,7 @@ function RideScreen:build(model)
         table.insert(stack, self:buildConfirm(model.confirm, body_h, y))
     elseif model.panel then
         table.insert(stack, self:buildPanel(model.panel, body_h, y))
-    elseif model.map_big and not model.docks then
+    elseif model.map_big and not (model.docks and not model.docks.on_map) then
         table.insert(stack, self:buildMap(model, body_h, y))
     elseif model.stale then
         table.insert(stack, self:buildStale(model, body_h, y))

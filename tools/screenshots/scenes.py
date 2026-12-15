@@ -58,7 +58,7 @@ def scene(name):
             dict(id="a1", name="Plaza del Ayuntamiento", free=7, bikes=12, goal_m=60),
             dict(id="b2", name="Calle Colón", free=2, bikes=18, goal_m=180),
             dict(id="c3", name="Estación del Norte", free=0, bikes=25, goal_m=240)]))
-    elif name == "map":
+    elif name in ("map", "docksmap", "docksarrow"):
         s.update(display=["speed", "map", "pois", "sky", "media", "strava", "comms"])
         s.update(pois=[dict(kind="water", dist_m=120, dir=45, at=[100, 120]), dict(kind="cafe", dist_m=250, dir=0, at=[40, 190]),
                        dict(kind="toilets", dist_m=900, dir=-45, at=[-200, 600])])
@@ -71,6 +71,13 @@ def scene(name):
                 out.append(dict(major=(gy % 180 == 30), p=[[-260, gy], [0, gy + 8], [300, gy - 6]]))
             return out
         s["path"]["streets"] = grid()
+        if name != "map":  # close to the goal: the stations around it, with where each one lies
+            s.update(dist_to_target="440 m", dist_to_turn="33 m", dist_to_turn_value="33", turn="GO_STRAIGHT", car_direction="GO_STRAIGHT",
+                     docks=dict(updated="21:34", list=[
+                         dict(id="a1", name="C/ Literato Azorín", free=8, bikes=7, goal_m=170, at=[-110, 235]),
+                         dict(id="b2", name="C/ Cuba", free=1, bikes=11, goal_m=230, at=[95, 190]),
+                         dict(id="c3", name="Gran Vía Germanías", free=19, bikes=1, goal_m=310, at=[150, 300]),
+                         dict(id="d4", name="Plaza del Ayuntamiento", free=0, bikes=22, goal_m=140, at=[-150, 120])]))
     elif name == "places":
         s.update(places_button=True, nearby=[dict(kind=k, dist_m=d, dir=a) for k, d, a in [
             ("water", 300, 45), ("toilets", 900, 0), ("cafe", 450, -90), ("bakery", 520, 90),
