@@ -26,6 +26,8 @@ trap 'rm -rf "$PLUGINS/rdshots.koplugin"; [ -n "${SERVER:-}" ] && kill $SERVER 2
 W=${SHOT_W:-536}; H=${SHOT_H:-724}
 
 shot() { # scene, file, width, height, rotation
+    # ONLY="bike.png sos-sent.png" makes just those
+    [ -z "${ONLY:-}" ] || case " $ONLY " in *" $2 "*) ;; *) return 0;; esac
     HOME_DIR=$(mktemp -d)
     cat > "$HOME_DIR/settings.reader.lua" <<LUA
 return {
@@ -72,3 +74,9 @@ shot cheer     cheer.png      $W $H 0 "" 6
 shot strava    strava.png     $W $H 0
 shot apps      apps.png       $W $H 0 apps
 shot placeask  place-ask.png  $W $H 0 placeask
+shot bike      bike.png       $W $H 0
+shot bikepick  bike-picker.png $W $H 0 bike
+shot settings  settings.png   $W $H 0 settings
+shot sosbutton sos-button.png $W $H 0
+shot soscountdown sos-countdown.png $W $H 0
+shot sossent   sos-sent.png   $W $H 0

@@ -461,6 +461,33 @@ function Card:free()
     if self.child and self.child.free then self.child:free() end
 end
 
+-- A thin black rule, and a row of boxes (full ones are bikes): how many bikes a station has.
+local Rule = Widget:extend{ width = 0, height = 2 }
+function Rule:getSize() return Geom:new{ w = self.width, h = self.height } end
+function Rule:paintTo(bb, x, y) bb:paintRect(x, y, self.width, self.height, BLACK) end
+
+-- A white sheet over the whole screen, whatever its content measures: settings must never show the screen behind.
+local Sheet = Widget:extend{ dimen = nil, child = nil }
+function Sheet:getSize() return self.dimen end
+function Sheet:paintTo(bb, x, y)
+    bb:paintRect(x, y, self.dimen.w, self.dimen.h, WHITE)
+    if self.child then self.child:paintTo(bb, x, y) end
+end
+function Sheet:free() if self.child and self.child.free then self.child:free() end end
+
+local Gauge = Widget:extend{ width = 0, height = 0, filled = 0, total = 12 }
+function Gauge:getSize() return Geom:new{ w = self.width, h = self.height } end
+function Gauge:paintTo(bb, x, y)
+    local gap = math.max(3, math.floor(self.width / 130))
+    local seg = math.floor((self.width - (self.total - 1) * gap) / self.total)
+    local border = math.max(2, math.floor(self.height / 12))
+    for i = 0, self.total - 1 do
+        local sx = x + i * (seg + gap)
+        bb:paintRect(sx, y, seg, self.height, BLACK)
+        if i >= self.filled then bb:paintRect(sx + border, y + border, seg - 2 * border, self.height - 2 * border, WHITE) end
+    end
+end
+
 -- Pixel pictures for the "no data" card: the dino that stands in Chrome's offline page, and a cactus.
 local DINO = { "..........#######", "..........##.#####", "..........#######.", "..........#######.",
     "..........####...", "#........#####...", "#.......######...", "##.....#######.#.", "###...#########..",
@@ -1486,55 +1513,85 @@ function RideScreen:buildStatus(model, h, y)
         col = Card:new{ width = w - 2 * self:margin(), height = math.floor(short * 0.3),
             radius = math.floor(short * 0.06), invert = true, child = col }
     end
-    -- "My bike": the chip, and the stations nearby for a shared bike.
+    -- "My bike": a black pill with the bike and the name, and for a shared bike the stations nearby:
+    -- a heading, then per station its name, a row of boxes (bikes), the numbers and one Walk button per map app.
     local chip_h, chip_block = 0, nil
     if model.bike then
-        local bp, bgap = math.floor(short * 0.06), math.floor(short * 0.03)
+        local bp, bgap = math.floor(short * 0.06), math.floor(short * 0.025)
         local ch = math.floor(short * 0.13)
-        local lines, lines_h = {}, 0
-        local sh = math.floor(short * 0.12)
-        local label_h = math.floor(short * 0.05)
-        for _, st in ipairs(model.bike.near or {}) do
-            lines[#lines + 1] = st
-            lines_h = lines_h + label_h + sh + 2 * bgap
-        end
-        local note
+        local b = { ch = ch, bp = bp, gap = bgap, sh = math.floor(short * 0.12), stations = {} }
+        local h_total = ch + bgap
         if model.bike.note then
-            note = TextWidget:new{ text = model.bike.note, face = face(REGULAR, 0.036), max_width = w - 2 * bp }
-            lines_h = lines_h + note:getSize().h + bgap
+            b.note = TextWidget:new{ text = model.bike.note, face = face(REGULAR, 0.036), max_width = w - 2 * bp }
+            h_total = h_total + b.note:getSize().h + bgap
         end
-        chip_h = ch + bgap + lines_h
-        chip_block = { note = note, ch = ch, bp = bp, gap = bgap, lines = lines, sh = sh, label_h = label_h, h = chip_h }
+        if #(model.bike.near or {}) > 0 then
+            b.heading = TextWidget:new{ text = "Free bikes near you", face = face(BOLD, 0.038), max_width = w - 2 * bp }
+            h_total = h_total + b.heading:getSize().h + bgap
+        end
+        for si, st in ipairs(model.bike.near or {}) do
+            if si > 2 then break end -- what fits: two stations, the rest is not scrolled to
+            local numbers = TextWidget:new{ text = string.format("%d bikes · %d docks", st.bikes or 0, st.free or 0), face = face(REGULAR, 0.034) }
+            local name = TextWidget:new{ text = st.name or st.text, face = face(BOLD, 0.042), max_width = w - 2 * bp - numbers:getSize().w - bgap }
+            local total = math.max(1, (st.bikes or 0) + (st.free or 0))
+            local gauge = Gauge:new{ width = w - 2 * bp, height = math.floor(short * 0.05), total = 12,
+                filled = math.floor((st.bikes or 0) / total * 12 + 0.5) }
+            local sub = numbers
+            local rule = Rule:new{ width = w - 2 * bp, height = math.max(2, self.line) }
+            local height = rule:getSize().h + bgap + math.max(name:getSize().h, sub:getSize().h) + bgap + gauge.height + bgap + b.sh + bgap
+            b.stations[#b.stations + 1] = { st = st, name = name, gauge = gauge, sub = sub, rule = rule, h = height }
+            h_total = h_total + height
+        end
+        b.h = h_total
+        chip_h, chip_block = h_total, b
     end
     local function chipWidget(x_top)
         local b = chip_block
-        local label = model.bike.chip .. "  ▾"
-        local g = VerticalGroup:new{ align = "center",
-            self:button(label, w - 2 * b.bp, b.ch, b.bp, x_top, "bike", true) }
-        local sy = x_top + b.ch + b.gap
-        local apps = model.bike.apps or {}
-        if b.note then
-            table.insert(g, VerticalSpan:new{ width = b.gap })
-            table.insert(g, b.note)
+        local g = VerticalGroup:new{ align = "center" }
+        -- The pill: bike, name, a caret. Tapping it opens the picker.
+        local pill_w = math.floor(w * 0.74)
+        local m = math.floor(b.ch * 0.08)
+        local label = TextWidget:new{ text = model.bike.chip, face = face(BOLD, 0.045), max_width = pill_w - b.ch * 2 }
+        local caret = TextWidget:new{ text = "▾", face = face(BOLD, 0.045) }
+        local row = HorizontalGroup:new{ align = "center", self:icon(model.bike.icon or "bike_city", math.floor(b.ch * 0.6)),
+            HorizontalSpan:new{ width = math.floor(b.gap) }, label, HorizontalSpan:new{ width = math.floor(b.gap) }, caret }
+        table.insert(self.regions, { x = math.floor((w - pill_w) / 2), y = x_top, w = pill_w, h = b.ch, action = "bike" })
+        table.insert(g, CenterContainer:new{ dimen = Geom:new{ w = w, h = b.ch }, Card:new{ width = pill_w, height = b.ch - 2 * m,
+            radius = math.floor((b.ch - 2 * m) / 2), border = self.line * 2, invert = true, child = row } })
+        local sy = x_top + b.ch
+        local function add(widget, height, left)
+            if left then
+                table.insert(g, HorizontalGroup:new{ HorizontalSpan:new{ width = b.bp }, widget })
+                table.insert(g, VerticalSpan:new{ width = 0 })
+            else table.insert(g, widget) end
+            sy = sy + height
         end
-        for _, st in ipairs(b.lines) do
-            -- The station and what is there, then one button per map app (or a single "Go").
-            table.insert(g, VerticalSpan:new{ width = b.gap })
-            table.insert(g, TextWidget:new{ text = st.text, face = face(REGULAR, 0.036), max_width = w - 2 * b.bp })
-            sy = sy + b.gap + b.label_h
-            local row = HorizontalGroup:new{ align = "center" }
+        local function gap() table.insert(g, VerticalSpan:new{ width = b.gap }); sy = sy + b.gap end
+        gap()
+        if b.note then add(b.note, b.note:getSize().h, true); gap() end
+        if b.heading then add(b.heading, b.heading:getSize().h, true); gap() end
+        local apps = model.bike.apps or {}
+        for _, e in ipairs(b.stations) do
+            add(e.rule, e.rule:getSize().h, true); gap()
+            local line_h = math.max(e.name:getSize().h, e.sub:getSize().h)
+            table.insert(g, HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = b.bp }, e.name,
+                HorizontalSpan:new{ width = w - 2 * b.bp - e.name:getSize().w - e.sub:getSize().w }, e.sub })
+            sy = sy + line_h; gap()
+            add(e.gauge, e.gauge.height, true); gap()
             local n = math.max(1, #apps)
             local gap2 = math.floor(b.gap / 2)
             local bw = math.floor((w - 2 * b.bp - (n - 1) * gap2) / n)
+            local brow = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = b.bp } }
             for i = 1, n do
                 local app = apps[i]
-                local action = "bike/go/" .. st.id .. (app and ("/" .. app.id) or "")
-                if i > 1 then table.insert(row, HorizontalSpan:new{ width = gap2 }) end
-                table.insert(row, self:button("Walk" .. ((app and n > 1) and (" · " .. app.name) or ""), bw, b.sh,
+                local action = "bike/go/" .. e.st.id .. (app and ("/" .. app.id) or "")
+                if i > 1 then table.insert(brow, HorizontalSpan:new{ width = gap2 }) end
+                table.insert(brow, self:button("Walk" .. ((app and n > 1) and (" · " .. app.name) or ""), bw, b.sh,
                     b.bp + (i - 1) * (bw + gap2), sy, action, false))
             end
-            table.insert(g, row)
-            sy = sy + b.sh + b.gap
+            table.insert(g, brow)
+            sy = sy + b.sh
+            gap()
         end
         return g
     end
@@ -1792,15 +1849,26 @@ function RideScreen:buildBikePick(pick, h, y)
     local function add(widget, height) table.insert(col, widget); used = used + height end
     local title = TextWidget:new{ text = "Riding today", face = face(BOLD, 0.07) }
     add(CenterContainer:new{ dimen = Geom:new{ w = w, h = title:getSize().h + pad }, title }, title:getSize().h + pad)
-    -- Own / shared: two big buttons, the chosen one filled.
-    local bh = math.floor(short * 0.17)
+    -- Own / shared: two big cards with a picture, the chosen one filled (black).
+    local ch = math.floor(short * 0.36)
     local half = math.floor((w - 2 * pad - gap) / 2)
-    local row = HorizontalGroup:new{ align = "center" }
-    local shared_label = pick.shared_here and ("Shared" .. (pick.city ~= "" and (" · " .. pick.city) or "")) or "Shared (none near)"
-    table.insert(row, self:button("My bike", half, bh, pad, y + used, "bike/kind/own", pick.kind ~= "own"))
-    table.insert(row, HorizontalSpan:new{ width = gap })
-    table.insert(row, self:button(shared_label, half, bh, pad + half + gap, y + used, "bike/kind/shared", pick.kind ~= "shared"))
-    add(CenterContainer:new{ dimen = Geom:new{ w = w, h = bh + gap }, row }, bh + gap)
+    local on_type
+    for _, t in ipairs(pick.types) do if t.on then on_type = t end end
+    local function card(x, name, sub1, sub2, icon, action, chosen)
+        table.insert(self.regions, { x = x, y = y + used, w = half, h = ch, action = action })
+        return Card:new{ width = half, height = ch, radius = math.floor(ch * 0.1), border = self.line * 2, invert = chosen,
+            child = VerticalGroup:new{ align = "center", self:icon(icon, math.floor(ch * 0.46)),
+                TextWidget:new{ text = name, face = face(BOLD, 0.042), max_width = half - gap },
+                TextWidget:new{ text = sub1, face = face(REGULAR, 0.03), max_width = half - gap },
+                TextWidget:new{ text = sub2, face = face(REGULAR, 0.03), max_width = half - gap } } }
+    end
+    local row = HorizontalGroup:new{ align = "top",
+        card(pad, on_type and ("My " .. on_type.name:lower() .. " bike") or "My bike", "Own bike", "Parking at your goal",
+            on_type and on_type.icon or "bike_city", "bike/kind/own", pick.kind == "own"),
+        HorizontalSpan:new{ width = gap },
+        card(pad + half + gap, pick.city ~= "" and pick.city or "Shared", pick.shared_here and ("Shared · " .. pick.city) or "None near you",
+            pick.shared_here and "Bikes and docks near you" or "", "bike_shared", "bike/kind/shared", pick.kind == "shared") }
+    add(CenterContainer:new{ dimen = Geom:new{ w = w, h = ch + gap }, row }, ch + gap)
     if pick.kind == "own" then
         local columns = 3
         local tile_w = math.floor((w - 2 * pad - (columns - 1) * gap) / columns)
@@ -1821,10 +1889,17 @@ function RideScreen:buildBikePick(pick, h, y)
             add(CenterContainer:new{ dimen = Geom:new{ w = w, h = tile_h + gap }, group }, tile_h + gap)
         end
     elseif pick.shared_here then
-        local rh = math.floor(short * 0.13)
-        add(CenterContainer:new{ dimen = Geom:new{ w = w, h = rh + gap },
-            self:button(pick.remember and ("Remembered for " .. pick.city .. " ✓") or ("Remember for " .. pick.city),
-                w - 2 * pad, rh, pad, y + used, "bike/remember/" .. (pick.remember and "off" or "on"), not pick.remember) }, rh + gap)
+        -- Remember it for this city, or ask each time: two rows, the active one marked ON.
+        local rh = math.floor(short * 0.11)
+        for _, opt in ipairs({ { pick.city .. ": remember this", "on", pick.remember }, { "Ask me each time", "off", not pick.remember } }) do
+            local label = TextWidget:new{ text = opt[1], face = face(BOLD, 0.04), max_width = w - 2 * pad - math.floor(short * 0.3) }
+            local pill_w = math.floor(short * 0.26)
+            table.insert(self.regions, { x = pad, y = y + used, w = w - 2 * pad, h = rh, action = "bike/remember/" .. opt[2] })
+            add(CenterContainer:new{ dimen = Geom:new{ w = w, h = rh + gap }, HorizontalGroup:new{ align = "center", label,
+                HorizontalSpan:new{ width = w - 2 * pad - label:getSize().w - pill_w },
+                Card:new{ width = pill_w, height = rh - gap, radius = math.floor((rh - gap) / 2), border = self.line * 2, invert = opt[3],
+                    child = TextWidget:new{ text = opt[3] and "ON" or "OFF", face = face(BOLD, 0.04) } } } }, rh + gap)
+        end
     end
     local close_h = math.floor(short * 0.14)
     local rest = math.max(0, h - used - close_h)
@@ -2104,15 +2179,14 @@ function RideScreen:buildSos(model)
             y = y + gap
         end
     end
-    return FrameContainer:new{ dimen = self.dimen:copy(), background = WHITE, bordersize = 0, padding = 0, margin = 0, stack }
+    return Sheet:new{ dimen = self.dimen:copy(), child = stack }
 end
 
 function RideScreen:build(model)
     self.regions = {}
     if self.settings_page then
         -- A white sheet over the whole screen: the pages draw no background of their own.
-        return FrameContainer:new{ dimen = self.dimen:copy(), background = WHITE, bordersize = 0, padding = 0,
-            margin = 0, self:buildSettings() }
+        return Sheet:new{ dimen = self.dimen:copy(), child = self:buildSettings() }
     end
     if model.mode == "sos" then return self:buildSos(model) end
     local w, h, line = self.dimen.w, self.dimen.h, self.line

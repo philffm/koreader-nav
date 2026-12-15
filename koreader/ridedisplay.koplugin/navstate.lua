@@ -599,7 +599,8 @@ function NavState.bikeModel(bike)
     if kind == "shared" and type(bike.near) == "table" then
         for _, st in ipairs(bike.near) do
             near[#near + 1] = { id = str(st.id), text = string.format("%s · %d bikes, %d docks", str(st.name),
-                tonumber(st.bikes) or 0, tonumber(st.free) or 0) }
+                tonumber(st.bikes) or 0, tonumber(st.free) or 0), name = str(st.name),
+                bikes = math.floor(tonumber(st.bikes) or 0), free = math.floor(tonumber(st.free) or 0) }
         end
     end
     local apps = {}

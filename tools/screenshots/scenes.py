@@ -1,4 +1,4 @@
-"""Fixed demo scenes for the README screenshots (made-up names). Usage: scenes.py <nav|call|message|ready|podcast|gmaps|night|docks|map>"""
+"""Fixed demo scenes for the README screenshots (made-up names). Usage: scenes.py <nav|call|message|ready|bike|bikepick|settings|podcast|gmaps|night|docks|map|...>"""
 import json, sys, time, zlib, struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -32,6 +32,20 @@ def scene(name):
     elif name == "ready":
         s = dict(v=1, status="idle", source="app.comaps", session_state="RouteNotStarted", **COMMON, media=MUSIC)
         s.update(places=["Home", "Work", "Bakery", "Lake"], rain="Rain in 30 min", strava=None)
+    elif name in ("bike", "bikepick"):  # ready screen with "My bike": a shared bike in a city with stations
+        s = dict(v=1, status="idle", source="app.comaps", session_state="RouteNotStarted", **COMMON, media=MUSIC)
+        s.update(places=["Home", "Work", "Bakery"], strava=None, bike=dict(kind="shared", type="city", shared_here=True, city="Valencia", remember=True,
+                 apps=[dict(id="comaps", name="CoMaps"), dict(id="google", name="Google Maps")],
+                 near=[dict(id="a1", name="Plaza del Ayuntamiento", bikes=7, free=5, m=120), dict(id="b2", name="Calle Colón", bikes=3, free=9, m=260)]))
+    elif name == "sosbutton":  # the emergency button is set up: a ring in the header
+        s.update(sos=dict(ready=True, phase="idle"))
+    elif name == "soscountdown":
+        s.update(sos=dict(ready=True, phase="countdown", left=8, to=["Alex", "Sam"], dial=False, number="112"))
+    elif name == "sossent":
+        s.update(sos=dict(ready=True, phase="sent", to=["Alex", "Sam"], ok=["Alex", "Sam"], sent_at=int(time.time() * 1000), dial=True, number="112"))
+    elif name == "settings":
+        s = dict(v=1, status="idle", source="app.comaps", session_state="RouteNotStarted", **COMMON, media=MUSIC)
+        s.update(places=["Home", "Work"], strava=None)
     elif name == "podcast":
         s.update(media=PODCAST, turn="TURN_SLIGHT_LEFT", car_direction="TURN_SLIGHT_LEFT", dist_to_turn="90 m",
                  dist_to_turn_value="90", next_street="Brunnenstraße", rain="Rain in 30 min")

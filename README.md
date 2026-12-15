@@ -50,6 +50,16 @@ How the pieces fit and how features stay together: [docs/architecture.md](docs/a
 | <img src="docs/screenshots/google-maps.png" alt="Directions from Google Maps"> | <img src="docs/screenshots/landscape.png" alt="Landscape layout"> |
 | Google Maps, Komoot, OsmAnd: read from their notification, arrow converted to black and white. | ⟳ turns the screen a quarter at a time, for any handlebar mount. |
 
+| My bike | Pick the bike | Settings |
+|---|---|---|
+| <img src="docs/screenshots/bike.png" alt="Ready screen with a shared bike and the nearest stations"> | <img src="docs/screenshots/bike-picker.png" alt="Own bike or shared, remember per city"> | <img src="docs/screenshots/settings.png" alt="Settings on the reader"> |
+| A chip for the bike you ride today; for a shared bike the nearest stations with bikes and docks and a Walk button per map app. | Own bike (with its type) or a shared one; remembered per city, or asked each time. | The gear on the ready screen: connection, screen, updates, about. |
+
+| SOS ready | Countdown | Sent |
+|---|---|---|
+| <img src="docs/screenshots/sos-button.png" alt="SOS ring in the header"> | <img src="docs/screenshots/sos-countdown.png" alt="Emergency countdown with Cancel"> | <img src="docs/screenshots/sos-sent.png" alt="Alert sent, call 112, stop sharing"> |
+| The ring in the header when contacts are set up; hold it to start. | Eight seconds to cancel, or send now. | Contacts have your position, updated every minute; call 112 or stop. |
+
 ## Features
 
 **Navigation**
@@ -73,7 +83,7 @@ How the pieces fit and how features stay together: [docs/architecture.md](docs/a
 - **Shelter** when rain is coming, **bike parking** near the goal.
 - **Shops** on the pin button: bakery, supermarket, bike shop, air pump, station. Opening hours aren’t checked.
 - **Elevation profile** with a card before climbs (optional, CoMaps only).
-- **Route line** (CoMaps): your way ahead, large, with places beside it; tap for the big arrow. No street map.
+- **Route line** (CoMaps): your way ahead, large, with places beside it; tap for the big arrow. No street map on the Kindle with KOReader; the Palm OS app draws one (streets around you, route bold).
 - **Start Strava** (off by default, switch it on in Velin → Display): a button next to the arrival time starts a ride recording on the phone. Stop and save in Strava.
 - **App screen** (off by default): pick up to six apps in Velin → Display, then the tiles button in the top bar opens them on the phone.
 - **Ride to a place**: tap water, café, toilets… (around the arrow, on the route line or in the pin list), confirm, and CoMaps plans the way there.
@@ -98,7 +108,7 @@ How the pieces fit and how features stay together: [docs/architecture.md](docs/a
 - **Night mode** at sunset, **rotate** in four directions, **glove buttons**: page-forward = play/pause,
   page-back = next (Kindle Oasis, Kobo Libra and Bluetooth page-turn remotes).
 - **Auto start**: starting a route on the phone starts Velin, and the reader opens Velin when it joins the hotspot.
-- **My bike**: pick your own bike (with its type) or a shared one on the ready screen; the choice is remembered per city. For a shared bike the nearest stations show with a Go button.
+- **My bike**: pick your own bike (with its type) or a shared one on the ready screen; the choice is remembered per city. For a shared bike the nearest stations show with bikes, docks and a Walk button for each map app.
 - **Settings on the reader**: the gear on the ready screen opens big pages for the phone connection (with a keypad), night mode, staying awake and rotation.
 - Stays awake while riding; redraws only what changed, with a full e-ink refresh now and then.
 
