@@ -61,5 +61,6 @@ while :; do
     else lua ./ride.lua error "Can't reach Velin. Is it on, and the Kindle on its hotspot?" > $T/model && publish
     fi
   fi
-  sleep 2
+  nap=2; [ "$(sed -n 1p $T/model 2>/dev/null)" = "mode|sos" ] && nap=1   # the countdown counts seconds
+  sleep $nap
 done

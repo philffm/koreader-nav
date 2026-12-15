@@ -35,10 +35,15 @@ this repository alone. The finished app is `Ride.prc`, one of the apps in kindle
   the bottom pointing up, the route bold, main streets and small streets thin, the next turn ringed, the turn arrow
   and distance in a bar on top. The phone adds the streets within about 700 m (OpenStreetMap through Overpass) to
   `path.streets` only when asked with `GET /state?map=1`, which `ride.sh` does; other readers never get them.
-  `navstate.lua` (`NavState.mapLines`, tested) clips and scales the lines into a 402 x 232 box, `ride.lua` writes
+  `navstate.lua` (`NavState.mapLines`, tested) clips and scales the lines into a 402 x 186 box, `ride.lua` writes
   them as `rt|`, `st|`, `you|`, `turn|` lines, `ride.c` draws them. Without a route line from CoMaps the old
   big-arrow screen stays. Not run on a device: the phone side was only built and the C only syntax-checked.
-- Not in yet: the settings pages (Setup stays), the route line, SOS, finding the phone, the app screen.
+- **The bar and SOS** (the design board's "D2"): under the clock a bar with SOS (filled, only when contacts are set
+  up on the phone), Voice (the phone's assistant) and, when no route runs, Setup. While riding it is shorter. SOS is
+  one tap, then the countdown (CANCEL big, Send now small), then "Alert sent" with Call 112 and Stop sharing (asks
+  once), or "Alert not sent" with Try again. The phone does the sending; the Kindle only shows and asks. The map
+  gives the bar 46 points, so it is 402 x 186. Labels instead of the icons of the sketch for now. Not run on a device.
+- Not in yet: the places list (pin) and the app screen in the bar, the settings pages (Setup stays), finding the phone.
 - Settings (phone address, pairing code) are read from KOReader's if it is installed on the same Kindle, or
   typed in the app under Setup.
 

@@ -11,7 +11,8 @@
 #define MAXPL 6
 
 enum { B_PLAY = 1, B_PREV, B_NEXT, B_VOLDOWN, B_VOLUP, B_ANSWER, B_DECLINE, B_REPLY, B_DISMISS, B_YES, B_NO,
-  B_SETUP, B_STRAVA, B_BIKE, B_OWN, B_SHARED, B_REMEMBER, B_DONE, B_PLACE = 100, B_TYPE = 200, B_GO = 300 };
+  B_SETUP, B_STRAVA, B_BIKE, B_OWN, B_SHARED, B_REMEMBER, B_DONE, B_SOS, B_VOICE, B_GEAR, B_SOSCANCEL, B_SOSNOW,
+  B_SOSSTOP, B_STOPYES, B_STOPNO, B_SOSDIAL, B_SOSRETRY, B_SOSCLOSE, B_PLACE = 100, B_TYPE = 200, B_GO = 300 };
 
 static UInt16 vol;
 static char raw[MAXL], shown[MAXL], buf[MAXL];
@@ -23,7 +24,7 @@ static const char *head[4], *detail[4], *instr[3], *cellL[4], *cellV[4], *cellA[
 static UInt16 nhead, ndetail, ninstr, ncell, nplace, nnote;
 static const char *media[4], *call[3], *msg[3], *confirm[4];
 static Boolean hasMedia, hasCall, hasMsg, hasConfirm;
-// The street map: polylines in a 402 x 232 box ("x,y,x,y,..."), the route and the streets, you and the turn
+// The street map: polylines in a 402 x 186 box ("x,y,x,y,..."), the route and the streets, you and the turn
 #define MAXRT 6
 #define MAXSTR 48
 static const char *rt[MAXRT], *st[MAXSTR];
@@ -36,6 +37,10 @@ static Int16 youX, youY, turnX, turnY;
 static const char *bikeChip, *bikeNote, *bapp[MAXAPP][2], *bnear[MAXST][2], *pick[4], *ptype[6][3];
 static UInt16 nbapp, nbnear, nptype;
 static Boolean hasBike, hasPick, pickOpen;
+// The emergency alert: its screens, and the SOS button in the bar when contacts are set up
+static const char *sosPhase, *sosLeft, *sosTo, *sosNum, *sosSent;
+static Boolean hasSos, sosDial, hasSosBtn, stopAsk;
+#define BAR 46   // the bar under the clock: SOS, voice, setup
 
 static UInt32 readFile(const char *path, char *to, UInt32 max) {
   FileRef f;
@@ -67,6 +72,7 @@ static void parse(void) {
   nhead = ndetail = ninstr = ncell = nplace = nnote = 0;
   hasMedia = hasCall = hasMsg = hasConfirm = false;
   nrt = nst = 0; hasTurn = false; youX = 201; youY = 234;
+  hasSos = hasSosBtn = false; sosPhase = sosLeft = sosTo = sosNum = sosSent = ""; sosDial = false;
   hasBike = hasPick = false; nbapp = nbnear = nptype = 0; bikeChip = bikeNote = "";
   if (noHelper) {   // Shelf brings only this app; ride.sh comes with the system update
     title = "Needs the system update 0.40";
@@ -105,9 +111,12 @@ static void parse(void) {
     else if (!StrCompare(k, "bnear") && nbnear < MAXST) { bnear[nbnear][0] = field(&line); bnear[nbnear][1] = field(&line); nbnear++; }
     else if (!StrCompare(k, "pick")) { UInt16 i; for (i = 0; i < 4; i++) pick[i] = field(&line); hasPick = true; }
     else if (!StrCompare(k, "ptype") && nptype < 6) { UInt16 i; for (i = 0; i < 3; i++) ptype[nptype][i] = field(&line); nptype++; }
+    else if (!StrCompare(k, "sosbtn")) hasSosBtn = true;
+    else if (!StrCompare(k, "sos")) { sosPhase = field(&line); sosLeft = field(&line); sosTo = field(&line); sosDial = field(&line)[0] == '1'; sosNum = field(&line); sosSent = field(&line); hasSos = true; }
     else if (!StrCompare(k, "confirm")) { UInt16 i; for (i = 0; i < 4; i++) confirm[i] = field(&line); hasConfirm = true; }
   }
   if (!hasPick || StrCompare(mode_, "message")) pickOpen = false;
+  if (!hasSos || StrCompare(sosPhase, "sent")) stopAsk = false;
 }
 
 // ------------------------------------------------------------------ drawing
@@ -243,16 +252,85 @@ static Coord digits(const char *s, Coord x, Coord y, Coord h, Boolean draw_) {
   return x - x0;
 }
 
+// the emergency screens: a black title, then everything big and few
+static void drawSos(void) {
+  char t[80];
+  Coord y;
+  if (!StrCompare(sosPhase, "countdown")) {
+    Coord w = digits(sosLeft, 0, 0, 104, false);
+    kTitle("Emergency alert", "");
+    digits(sosLeft, (W - w) / 2, KTITLE + 26, 104, true);
+    wrapC("Sending your position to", 196, stdFont);
+    wrapC(sosTo, 220, largeBoldFont);
+    button(B_SOSCANCEL, "CANCEL", 40, 272, W - 80, 64, true);
+    button(B_SOSNOW, "Send now", 70, 350, W - 140, 44, false);
+    wrapC("Your position is sent when it reaches 0.", 408, stdFont);
+  } else if (!StrCompare(sosPhase, "sending")) {
+    kTitle("Sending the alert", "");
+    wrapC("Sending to", 120, stdFont);
+    wrapC(sosTo, 148, largeBoldFont);
+    StrPrintF(t, "Call %s if you need help right now.", sosNum);
+    wrapC(t, 200, stdFont);
+  } else if (!StrCompare(sosPhase, "sent")) {
+    kTitle("Alert sent", "");
+    StrPrintF(t, "%s have your position", sosTo);
+    wrapC(t, 70, largeBoldFont);
+    if (*sosSent) StrPrintF(t, "Sent %s. Updates every minute until you stop it.", sosSent); else StrCopy(t, "Updates every minute until you stop it.");
+    wrapC(t, 120, stdFont);
+    y = 286;
+    if (sosDial) { StrPrintF(t, "Call %s", sosNum); button(B_SOSDIAL, t, 40, y, W - 80, 64, true); }
+    button(B_SOSSTOP, "Stop sharing", 70, 362, W - 140, 44, false);
+    if (stopAsk) {   // one question, in the middle: Keep is the safe answer
+      kFill(30, 150, W - 60, 130, false);
+      kFrame(30, 150, W - 60, 130, 3);
+      kFill(30, 150, W - 60, 28, true);
+      kText("Stop sharing?", 42, 153, boldFont, true);
+      wrapC("They stop seeing where you are.", 192, stdFont);
+      button(B_STOPYES, "Stop", 44, 226, (W - 100) / 2, 38, true);
+      button(B_STOPNO, "Keep", 56 + (W - 100) / 2, 226, (W - 100) / 2, 38, false);
+    }
+  } else if (!StrCompare(sosPhase, "failed")) {
+    kTitle("Alert not sent", "");
+    wrapC("The alert did not go out.", 70, largeBoldFont);
+    StrPrintF(t, "Check the signal. Call %s if you need help.", sosNum);
+    wrapC(t, 110, stdFont);
+    y = 190;
+    if (sosDial) { StrPrintF(t, "Call %s", sosNum); button(B_SOSDIAL, t, 40, y, W - 80, 64, true); }
+    button(B_SOSRETRY, "Try again", 70, 268, W - 140, 44, false);
+    button(B_SOSCLOSE, "Close", 70, 324, W - 140, 44, false);
+  } else {
+    kTitle("No contact", "");
+    wrapC("Cannot tell if it was sent.", 70, largeBoldFont);
+    StrPrintF(t, "Call %s yourself if you need help.", sosNum);
+    wrapC(t, 110, stdFont);
+    button(B_SOSCLOSE, "Close", 70, 190, W - 140, 44, false);
+  }
+}
+// the bar under the clock: SOS first (only with contacts set up), voice, setup (not while riding)
+static void drawBar(void) {
+  Coord x = 8, w, y = KTITLE + 4;
+  UInt16 n = 1 + (!StrCompare(mode_, "nav") ? 0 : 1);   // voice, and setup when stopped
+  Coord sw = hasSosBtn ? 84 : 0;
+  w = (W - 16 - sw - (hasSosBtn ? 8 : 0) - (n - 1) * 8) / n;
+  if (hasSosBtn) { button(B_SOS, "SOS", x, y, sw, 36, true); x += sw + 8; }
+  button(B_VOICE, "Voice", x, y, w, 36, false); x += w + 8;
+  if (n > 1) button(B_GEAR, "Setup", x, y, w, 36, false);
+  kFill(0, KTITLE + BAR - 4, W, 3, true);
+}
+
 static void draw(void) {
   RectangleType r;
   Coord y, by = H - 40;
   UInt16 i;
   char t[80];
+  Coord top;   // the bar's room, or none while a call, a message or a question has the screen
   WinScreenLock(winLockCopy);
   kScreen();
   RctSetRectangle(&r, 0, 0, W, H);
   WinEraseRectangle(&r, 0);
   kClear();
+  if (hasSos) { drawSos(); WinScreenUnlock(); return; }
+  top = (hasCall || hasMsg || hasConfirm || (pickOpen && hasPick)) ? 0 : BAR;
   { DateTimeType d;   // no title tab: the clock, and at the right what the phone says (rain, its battery)
     TimSecondsToDateTime(TimGetSeconds(), &d);
     StrPrintF(t, "%d:%02d", d.hour, d.minute);
@@ -272,9 +350,9 @@ static void draw(void) {
   }
   if (!StrCompare(mode_, "nav")) {
     Boolean mapped = false;
-    if (*stale) { wrapC(stale, 80, largeBoldFont); y = 130; }
+    if (*stale) { wrapC(stale, 80 + top, largeBoldFont); y = 130 + top; }
     else if (nrt) {   // the map fills the screen; the turn sits in the bar above it
-      Coord ox = (W - 402) / 2, mt = KTITLE + 64, w;
+      Coord ox = (W - 402) / 2, mt = KTITLE + top + 64, w;
       UInt16 j;
       mapped = true;
       for (j = 0; j < nst; j++) polyline(st[j], ox, mt, stMajor[j] ? 2 : 1, false);
@@ -282,20 +360,22 @@ static void draw(void) {
       ink = true; for (j = 0; j < nrt; j++) polyline(rt[j], ox, mt, 5, true);
       if (hasTurn) { kFill(ox + turnX - 12, mt + turnY - 12, 24, 24, false); kFrame(ox + turnX - 12, mt + turnY - 12, 24, 24, 4); }
       youMark(ox + youX, mt + youY);
-      kFill(0, KTITLE - 1, W, 63, false);       // the bar over the top of the map
+      kFill(0, KTITLE - 1, W, top + 63, false);       // the bar over the top of the map
       kFill(0, mt - 2, W, 2, true);
-      kFill(0, mt + 232, W, H - mt - 232, false);   // and the foot
-      if (StrCompare(icon, "roundabout") && StrCompare(icon, "finish")) { gs = 30; turnIcon(icon, 36, KTITLE + 4); gs = 100; }
+      kFill(0, mt + 186, W, H - mt - 186, false);   // and the foot
+      if (StrCompare(icon, "roundabout") && StrCompare(icon, "finish")) { gs = 30; turnIcon(icon, 36, KTITLE + top + 4); gs = 100; }
       w = digits(dist, 0, 0, 34, false);
-      digits(dist, 76, KTITLE + 2, 34, true);
-      kText(unit, 76 + w + 6, KTITLE + 14, largeBoldFont, false);
-      if (ninstr) { char ln[60]; StrNCopy(ln, instr[0], sizeof(ln) - 1); ln[sizeof(ln) - 1] = 0; kText(ln, 76, KTITLE + 40, stdFont, false); }
+      digits(dist, 76, KTITLE + top + 2, 34, true);
+      kText(unit, 76 + w + 6, KTITLE + top + 14, largeBoldFont, false);
+      if (ninstr) { char ln[60]; StrNCopy(ln, instr[0], sizeof(ln) - 1); ln[sizeof(ln) - 1] = 0; kText(ln, 76, KTITLE + top + 40, stdFont, false); }
       y = H - 118;   // the numbers above the music row
     }
     else {
       Coord w;
-      turnIcon(icon, W / 2, KTITLE + 4);
-      y = KTITLE + 168;
+      if (top) gs = 72;   // the bar takes room: a smaller arrow
+      turnIcon(icon, W / 2, KTITLE + top + 4);
+      gs = 100;
+      y = KTITLE + top + (top ? 122 : 168);
       w = digits(dist, 0, 0, 56, false) + 8 + kTextW(unit, largeBoldFont);
       digits(dist, (W - w) / 2, y, 56, true);
       kText(unit, (W - w) / 2 + w - kTextW(unit, largeBoldFont), y + 56 - 24, largeBoldFont, false);
@@ -336,8 +416,8 @@ static void draw(void) {
     }
     button(B_DONE, "Done", 30, y + 8, W - 60, 44, false);
   } else {
-    wrapC(title, 60, largeBoldFont);
-    for (i = 0, y = 96; i < ndetail; i++, y += 22) wrapC(detail[i], y, stdFont);
+    wrapC(title, 60 + top, largeBoldFont);
+    for (i = 0, y = 96 + top; i < ndetail; i++, y += 22) wrapC(detail[i], y, stdFont);
     if (hasBike) {
       button(B_BIKE, bikeChip, 30, y + 6, W - 60, 38, false);
       y += 50;
@@ -357,6 +437,7 @@ static void draw(void) {
     }
     for (i = 0; i < nplace && y + 46 < H - 90; i++, y += 46) button(B_PLACE + i, place[i], 30, y + 6, W - 60, 38, false);
   }
+  if (top) drawBar();
   // the bottom: a call or a message comes before the music
   if (hasCall) {
     wrapC(call[2], by - 52, largeBoldFont);
@@ -452,6 +533,17 @@ static void tap(Coord x, Coord y) {
   else if (k->id == B_YES) request(confirm[0]);
   else if (k->id == B_NO) { if (!StrNCompare(confirm[0], "place/", 6)) { StrPrintF(s, "skip/%s", confirm[0] + 6); request(s); } }
   else if (k->id == B_STRAVA) request("strava");
+  else if (k->id == B_SOS) request("sos/start");
+  else if (k->id == B_VOICE) request("assistant");
+  else if (k->id == B_GEAR) { setup(); refresh(true); }
+  else if (k->id == B_SOSCANCEL) request("sos/cancel");
+  else if (k->id == B_SOSNOW) request("sos/now");
+  else if (k->id == B_SOSSTOP) { stopAsk = true; refresh(true); }
+  else if (k->id == B_STOPYES) { stopAsk = false; request("sos/stop"); }
+  else if (k->id == B_STOPNO) { stopAsk = false; refresh(true); }
+  else if (k->id == B_SOSDIAL) request("sos/dial");
+  else if (k->id == B_SOSRETRY) request("sos/start");
+  else if (k->id == B_SOSCLOSE) request("sos/stop");
   else if (k->id == B_SETUP) { setup(); refresh(true); }
 }
 

@@ -73,7 +73,7 @@ local function put(...)
   io.write(table.concat(out, "|"), "\n")
 end
 
-local MAP_W, MAP_H = 402, 232
+local MAP_W, MAP_H = 402, 186
 local s_state
 local model
 if mode == "error" then
@@ -92,6 +92,10 @@ else
 end
 
 put("mode", model.mode)
+if model.sos_button then put("sosbtn", "1") end
+if model.mode == "sos" then   -- the emergency screens: phase, seconds left, who, may it dial, the number, when sent
+  put("sos", model.phase, model.left or "", model.to, model.dial and "1" or "0", model.number, model.sent or "")
+end
 for _, h in ipairs(model.header or {}) do put("head", h.text) end
 if model.stale then put("stale", model.stale) end
 if model.mode == "nav" then
