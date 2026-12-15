@@ -1,1 +1,2 @@
+ride|0.47|The streets now show on the way, with the numbers above the music
 ride|0.46|Now Velin: a street map on the way, and My bike with the nearest stations
