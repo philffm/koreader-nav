@@ -53,6 +53,7 @@ public class RideLinkService extends Service {
     /** The last thing that went wrong, in words with the time, or "". */
     static volatile String lastProblem = "";
     private boolean gapNoted;
+    private boolean lastHaveStreets;
     static boolean awake() { return instanceAwake; }
     private static volatile boolean instanceAwake;
 
@@ -271,8 +272,11 @@ public class RideLinkService extends Service {
         // The read time changes on every poll and nobody shows it: it would make each state "new".
         state.remove("updated_ms");
         String body = state.toString();
-        if (!body.equals(lastBody)) {
+        // The streets for map readers arrive some seconds after the route: that is a change for them (not for others).
+        boolean haveStreets = ride != null && ride.streetsOut() != null && ride.streetsOut().length() > 0;
+        if (!body.equals(lastBody) || haveStreets != lastHaveStreets) {
             lastBody = body;
+            lastHaveStreets = haveStreets;
             seq++;
         }
         try { state.put("seq", seq); } catch (JSONException ignored) { }

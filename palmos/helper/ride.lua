@@ -73,7 +73,7 @@ local function put(...)
   io.write(table.concat(out, "|"), "\n")
 end
 
-local MAP_W, MAP_H = 402, 300
+local MAP_W, MAP_H = 402, 232
 local s_state
 local model
 if mode == "error" then
@@ -102,7 +102,7 @@ if model.mode == "nav" then
   for _, c in ipairs(model.cells or {}) do put("cell", c[1], c[2], c.action or "") end
   if model.progress then put("progress", tostring(math.floor(model.progress * 100))) end
   for _, n in ipairs(model.notes or {}) do put("note", n) end
-  -- The street map: lines in the app's own pixels (a 402 x 300 box, you at the bottom), the route first.
+  -- The street map: lines in the app's own pixels (a 402 x 232 box, you at the bottom), the route first.
   local map = model.path and NavState.mapLines(model.path, MAP_W, MAP_H, 0.62, 420)
   if map then
     put("you", map.you[1], map.you[2])

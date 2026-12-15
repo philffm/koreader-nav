@@ -23,7 +23,7 @@ static const char *head[4], *detail[4], *instr[3], *cellL[4], *cellV[4], *cellA[
 static UInt16 nhead, ndetail, ninstr, ncell, nplace, nnote;
 static const char *media[4], *call[3], *msg[3], *confirm[4];
 static Boolean hasMedia, hasCall, hasMsg, hasConfirm;
-// The street map: polylines in a 402 x 300 box ("x,y,x,y,..."), the route and the streets, you and the turn
+// The street map: polylines in a 402 x 232 box ("x,y,x,y,..."), the route and the streets, you and the turn
 #define MAXRT 6
 #define MAXSTR 48
 static const char *rt[MAXRT], *st[MAXSTR];
@@ -274,7 +274,7 @@ static void draw(void) {
     Boolean mapped = false;
     if (*stale) { wrapC(stale, 80, largeBoldFont); y = 130; }
     else if (nrt) {   // the map fills the screen; the turn sits in the bar above it
-      Coord ox = (W - 402) / 2, mt = KTITLE + 60, w;
+      Coord ox = (W - 402) / 2, mt = KTITLE + 64, w;
       UInt16 j;
       mapped = true;
       for (j = 0; j < nst; j++) polyline(st[j], ox, mt, stMajor[j] ? 2 : 1, false);
@@ -282,15 +282,15 @@ static void draw(void) {
       ink = true; for (j = 0; j < nrt; j++) polyline(rt[j], ox, mt, 5, true);
       if (hasTurn) { kFill(ox + turnX - 12, mt + turnY - 12, 24, 24, false); kFrame(ox + turnX - 12, mt + turnY - 12, 24, 24, 4); }
       youMark(ox + youX, mt + youY);
-      kFill(0, KTITLE - 1, W, 61, false);       // the bar over the top of the map
-      kFill(0, mt - 3, W, 2, true);
-      kFill(0, mt + 300, W, H - mt - 300, false);   // and the foot
+      kFill(0, KTITLE - 1, W, 63, false);       // the bar over the top of the map
+      kFill(0, mt - 2, W, 2, true);
+      kFill(0, mt + 232, W, H - mt - 232, false);   // and the foot
       if (StrCompare(icon, "roundabout") && StrCompare(icon, "finish")) { gs = 30; turnIcon(icon, 36, KTITLE + 4); gs = 100; }
       w = digits(dist, 0, 0, 34, false);
       digits(dist, 76, KTITLE + 2, 34, true);
       kText(unit, 76 + w + 6, KTITLE + 14, largeBoldFont, false);
-      if (ninstr) { char ln[60]; StrNCopy(ln, instr[0], sizeof(ln) - 1); ln[sizeof(ln) - 1] = 0; kText(ln, 76, KTITLE + 38, stdFont, false); }
-      y = H - 52;
+      if (ninstr) { char ln[60]; StrNCopy(ln, instr[0], sizeof(ln) - 1); ln[sizeof(ln) - 1] = 0; kText(ln, 76, KTITLE + 40, stdFont, false); }
+      y = H - 118;   // the numbers above the music row
     }
     else {
       Coord w;
@@ -304,7 +304,7 @@ static void draw(void) {
     for (i = 0; !mapped && i < ninstr && i < 2; i++, y += 24) wrapC(instr[i], y, largeBoldFont);
     if (!mapped && *banner) { kFill(0, y, W, 26, true); kText(banner, (W - kTextW(banner, boldFont)) / 2, y + 3, boldFont, true); y += 28; }
     if (!mapped && *progress) { Coord w = (Coord)((Int32)(W - 24) * StrAToI(progress) / 100); kFrame(10, y + 4, W - 20, 10, 2); kFill(12, y + 6, w, 6, true); y += 18; }
-    for (i = 0; i < ncell; i++) {   // to go, arrive, street or speed
+    for (i = 0; !(mapped && (hasCall || hasMsg)) && i < ncell; i++) {   // to go, arrive, street or speed
       Coord cw = W / ncell, x = i * cw;
       kText(cellL[i], x + 8, y + 2, stdFont, false);
       if (!StrCompare(cellA[i], "strava")) button(B_STRAVA, "Start", x + 6, y + 18, cw - 12, 28, false);
