@@ -52,6 +52,10 @@ this repository alone. The finished app is `Ride.prc`, one of the apps in kindle
 - **Climb ahead and route problem**: in the big arrow view a strip shows the route's heights (black ahead, you as a
   line) and, when a steep stretch is near, "Climb 200 m, 18 m up, 9%". If the phone says why a route could not start,
   the Ready screen shows it. Not run on a device.
+- **Night mode, music list, settings**: Setup opens a settings page: Night mode (Auto follows the phone's sunset, On, Off;
+  at night the whole screen is turned around), Streets on the map (All, Main, None) and the phone address and pairing
+  code. When the player has a queue, a List button sits in the music row and opens "Up next"; a tap plays that song.
+  Not run on a device.
 - **Places and Apps in the bar**: Places lists what is nearby, nearest first; tapping one asks "Ride there?" and then
   starts the route. Apps (when stopped, and switched on in Velin) lists the phone's app tiles. Which list is open is
   kept by `ride.sh` (30 s, then it closes), as the KOReader plugin does with its timers; the helper sends the phone

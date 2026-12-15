@@ -91,7 +91,7 @@ else
   if level ~= "main" and level ~= "off" then level = "all" end
   street_level = level
   -- "d:<id>" is a station being asked about, a plain id a place
-  local ctx = { now = os.time(), pending_skip = skip ~= "" and skip or nil, places_open = ui == "places", apps_open = ui == "apps",
+  local ctx = { now = os.time(), pending_skip = skip ~= "" and skip or nil, places_open = ui == "places", apps_open = ui == "apps", queue_open = ui == "queue",
     place_ask = ask ~= "" and ask:sub(1, 2) ~= "d:" and ask or nil, dock_ask = ask:sub(1, 2) == "d:" and ask:sub(3) or nil }
   model = NavState.model(state, not state and "Velin sent data this can't read" or nil, ctx)
   if age and age >= NavState.STALE_AFTER and model.mode == "nav" then model = NavState.stale(model, age, ctx) end
@@ -99,6 +99,14 @@ end
 
 put("mode", model.mode)
 if model.route_problem then put("rprob", model.route_problem) end
+if model.dark then put("dark", "1") end
+if model.media and model.media.queue then put("qbtn", "1") end
+if model.drawer and model.media and model.media.queue then
+  put("queue", "1")
+  for i, q in ipairs(model.drawer) do
+    if i <= 6 then put("qrow", q.id, q.artist ~= "" and (q.title .. " - " .. q.artist) or q.title) end
+  end
+end
 if model.sos_button then put("sosbtn", "1") end
 if model.places_button then put("pin", "1") end
 if model.apps_button then put("appsbtn", "1") end

@@ -13,7 +13,7 @@
 enum { B_PLAY = 1, B_PREV, B_NEXT, B_VOLDOWN, B_VOLUP, B_ANSWER, B_DECLINE, B_REPLY, B_DISMISS, B_YES, B_NO,
   B_SETUP, B_STRAVA, B_BIKE, B_OWN, B_SHARED, B_REMEMBER, B_DONE, B_SOS, B_VOICE, B_GEAR, B_SOSCANCEL, B_SOSNOW,
   B_SOSSTOP, B_STOPYES, B_STOPNO, B_SOSDIAL, B_SOSRETRY, B_SOSCLOSE, B_PIN, B_APPS, B_PBACK, B_MORE, B_PLBACK, B_WALKAPP, B_PLACE = 100, B_TYPE = 200,
-  B_GO = 300, B_PROW = 400, B_AROW = 420, B_DK = 440, B_MK = 450, B_PL = 460, B_DGO = 470 };
+  B_GO = 300, B_PROW = 400, B_AROW = 420, B_DK = 440, B_MK = 450, B_PL = 460, B_DGO = 470, B_QBTN = 471, B_QROW = 480, B_SNIGHT = 490, B_SSTREETS, B_SPAIR, B_SBACK };
 
 static UInt16 vol;
 static char raw[MAXL], shown[MAXL], buf[MAXL];
@@ -40,6 +40,12 @@ static Int16 dkX[MAXDK], dkY[MAXDK], plX[MAXMK], plY[MAXMK];
 static const char *dkFree[MAXDK], *dkId[MAXDK], *pl[MAXMK][3], *dbest[4], *mk[MAXMK][6];
 static Boolean dkBest[MAXDK], hasDbest;
 static UInt16 ndk, npl, nmk;
+// Night mode (the phone says when it is dark; a setting overrides), the settings page, the music list
+#define MAXQ 6
+static const char *qrow[MAXQ][2];
+static UInt16 nqrow;
+static Boolean modelDark, hasQBtn, hasQueue, settingsOpen;
+static char night = 'a';   // a: automatic, o: off, n: on
 // The climb ahead: the route's heights (0..100), where you are, the steep stretch just ahead; a route problem the phone reports
 #define MAXPF 48
 static UInt8 pfH[MAXPF];
@@ -96,7 +102,7 @@ static void parse(void) {
   nhead = ndetail = ninstr = ncell = nplace = nnote = 0;
   hasMedia = hasCall = hasMsg = hasConfirm = false;
   nrt = nst = 0; hasTurn = false; lvl = "all"; mapTop = 0; youX = 201; youY = 234;
-  ndk = npl = nmk = 0; hasDbest = false; npf = 0; hasClimb = false; rprob = "";
+  ndk = npl = nmk = 0; hasDbest = false; modelDark = hasQBtn = hasQueue = false; nqrow = 0; npf = 0; hasClimb = false; rprob = "";
   hasPin = hasAppsBtn = hasPanel = hasApps = false; nprow = narow = 0; pempty = "";
   hasSos = hasSosBtn = false; sosPhase = sosLeft = sosTo = sosNum = sosSent = ""; sosDial = false;
   hasBike = hasPick = false; nbapp = nbnear = nptype = 0; bikeChip = bikeNote = "";
@@ -132,6 +138,10 @@ static void parse(void) {
     else if (!StrCompare(k, "st") && nst < MAXSTR) { stMajor[nst] = field(&line)[0] == '1'; st[nst++] = field(&line); }
     else if (!StrCompare(k, "lvl")) lvl = field(&line);
     else if (!StrCompare(k, "rprob")) rprob = field(&line);
+    else if (!StrCompare(k, "dark")) modelDark = field(&line)[0] == '1';
+    else if (!StrCompare(k, "qbtn")) hasQBtn = true;
+    else if (!StrCompare(k, "queue")) hasQueue = true;
+    else if (!StrCompare(k, "qrow") && nqrow < MAXQ) { qrow[nqrow][0] = field(&line); qrow[nqrow][1] = field(&line); nqrow++; }
     else if (!StrCompare(k, "prof")) {
       const char *c;
       pfDone = StrAToI(field(&line)); npf = 0;
@@ -330,6 +340,29 @@ static Coord digits(const char *s, Coord x, Coord y, Coord h, Boolean draw_) {
 }
 
 // the emergency screens: a black title, then everything big and few
+// the end of every picture: at night the whole screen is turned around
+static void endDraw(void) {
+  if (night == 'n' || (night == 'a' && modelDark)) {
+    RectangleType all;
+    RctSetRectangle(&all, 0, 0, W, H);
+    WinInvertRectangle(&all, 0);
+  }
+  WinScreenUnlock();
+}
+// settings: night mode, how many streets, the pairing; Back
+static void drawSettings(void) {
+  char t[48], sv[8];
+  Coord y = KTITLE + 20;
+  kTitle("Settings", "");
+  readFile(BASE "/streets", sv, sizeof(sv));
+  StrPrintF(t, "Night mode: %s", night == 'n' ? "On" : night == 'o' ? "Off" : "Auto");
+  button(B_SNIGHT, t, 30, y, W - 60, 46, false); y += 58;
+  StrPrintF(t, "Streets on the map: %s", sv[0] == 'o' ? "None" : sv[0] == 'm' ? "Main" : "All");
+  button(B_SSTREETS, t, 30, y, W - 60, 46, false); y += 58;
+  button(B_SPAIR, "Phone address and pairing code", 30, y, W - 60, 46, false); y += 58;
+  wrapC("The phone is found on its hotspot by itself.", y, stdFont); y += 32;
+  button(B_SBACK, "Back", 30, y, W - 60, 46, true);
+}
 static void drawSos(void) {
   char t[80];
   Coord y;
@@ -408,7 +441,8 @@ static void draw(void) {
   RctSetRectangle(&r, 0, 0, W, H);
   WinEraseRectangle(&r, 0);
   kClear();
-  if (hasSos) { drawSos(); WinScreenUnlock(); return; }
+  if (hasSos) { drawSos(); endDraw(); return; }
+  if (settingsOpen) { drawSettings(); endDraw(); return; }
   top = (hasCall || hasMsg || hasConfirm || (pickOpen && hasPick)) ? 0 : BAR;
   { DateTimeType d;   // no title tab: the clock, and at the right what the phone says (rain, its battery)
     TimSecondsToDateTime(TimGetSeconds(), &d);
@@ -424,7 +458,17 @@ static void draw(void) {
     wrapC(confirm[2], 130, largeBoldFont);
     button(B_YES, "Ride there", 40, 200, W - 80, 56, true);
     button(B_NO, confirm[3], 40, 270, W - 80, 44, false);
-    WinScreenUnlock();
+    endDraw();
+    return;
+  }
+  if (hasQueue && nqrow) {   // the music list pulled up: tap a song to play it
+    y = KTITLE + BAR + 6;
+    wrapC("Up next", y, largeBoldFont);
+    y += 32;
+    for (i = 0; i < nqrow; i++, y += 46) button(B_QROW + i, qrow[i][1], 30, y, W - 60, 40, false);
+    button(B_QBTN, "Close", 30, y + 4, W - 60, 40, true);
+    drawBar();
+    endDraw();
     return;
   }
   if (hasPanel || hasApps) {   // the pin's list or the app tiles take the screen, the bar stays
@@ -440,7 +484,7 @@ static void draw(void) {
     for (i = 0; hasApps && i < narow; i++, y += 46) button(B_AROW + i, arow[i][1], 30, y, W - 60, 40, false);
     button(B_PBACK, "Back to the ride", 30, H - 58, W - 60, 44, true);
     drawBar();
-    WinScreenUnlock();
+    endDraw();
     return;
   }
   if (!StrCompare(mode_, "nav")) {
@@ -646,6 +690,7 @@ static void draw(void) {
     if (msg[0][0] == '1') button(B_REPLY, "Reply", W / 2 + 4, by, W / 2 - 12, 34, true);
   } else {
     if (hasMedia) wrapC(media[3], by - 26, stdFont);
+    if (hasMedia && hasQBtn) button(B_QBTN, "List", W - 8 - 70, by - 30, 70, 26, false);
     if (hasMedia && media[0][0] == '1') {
       const char *l[5] = { media[2][0] == '1' ? "-30s" : "|<<", media[1][0] == '1' ? "Pause" : "Play",
         media[2][0] == '1' ? "+30s" : ">>|", "Vol -", "Vol +" };
@@ -654,7 +699,7 @@ static void draw(void) {
       for (i = 0; i < 5; i++) button(id[i], l[i], 8 + i * (w + 6), by, w, 34, false);
     } else if (StrCompare(mode_, "nav")) button(B_SETUP, "Setup", 8, by, 92, 34, false);
   }
-  WinScreenUnlock();
+  endDraw();
 }
 
 // e-ink: draw only when the lines, or the clock's minute, changed
@@ -718,7 +763,18 @@ static void tap(Coord x, Coord y) {
     }
     return;
   }
-  if (k->id == B_DGO) { if (hasDbest) { StrPrintF(s, "dock/%s", dbest[0]); request(s); } }
+  if (k->id == B_QBTN) { request("ui/queue"); }
+  else if (k->id >= B_QROW && k->id < B_QROW + MAXQ) { if (k->id - B_QROW < nqrow) { StrPrintF(s, "media/queue/%s", qrow[k->id - B_QROW][0]); request(s); } }
+  else if (k->id == B_SNIGHT) { night = night == 'a' ? 'n' : night == 'n' ? 'o' : 'a'; { char c[2]; c[0] = night; c[1] = '\n'; kWriteFile(BASE, BASE "/night", c, 2); } refresh(true); }
+  else if (k->id == B_SSTREETS) {
+    char sv[8]; const char *next;
+    readFile(BASE "/streets", sv, sizeof(sv));
+    next = sv[0] == 'm' ? "off\n" : sv[0] == 'o' ? "all\n" : "main\n";
+    kWriteFile(BASE, BASE "/streets", next, StrLen(next)); refresh(true);
+  }
+  else if (k->id == B_SPAIR) { setup(); refresh(true); }
+  else if (k->id == B_SBACK) { settingsOpen = false; refresh(true); }
+  else if (k->id == B_DGO) { if (hasDbest) { StrPrintF(s, "dock/%s", dbest[0]); request(s); } }
   else if (k->id >= B_DK && k->id < B_DK + MAXDK) { if (k->id - B_DK < ndk) { StrPrintF(s, "ui/dockask/%s", dkId[k->id - B_DK]); request(s); } }
   else if (k->id >= B_MK && k->id < B_MK + MAXMK) {
     UInt16 n = k->id - B_MK;
@@ -751,7 +807,7 @@ static void tap(Coord x, Coord y) {
   else if (k->id == B_PIN) request("ui/places");
   else if (k->id == B_APPS) request("ui/apps");
   else if (k->id == B_PBACK) request(hasPanel ? "ui/places" : "ui/apps");
-  else if (k->id == B_GEAR) { setup(); refresh(true); }
+  else if (k->id == B_GEAR) { settingsOpen = true; refresh(true); }
   else if (k->id == B_SOSCANCEL) request("sos/cancel");
   else if (k->id == B_SOSNOW) request("sos/now");
   else if (k->id == B_SOSSTOP) { stopAsk = true; refresh(true); }
@@ -760,7 +816,7 @@ static void tap(Coord x, Coord y) {
   else if (k->id == B_SOSDIAL) request("sos/dial");
   else if (k->id == B_SOSRETRY) request("sos/start");
   else if (k->id == B_SOSCLOSE) request("sos/stop");
-  else if (k->id == B_SETUP) { setup(); refresh(true); }
+  else if (k->id == B_SETUP) { settingsOpen = true; refresh(true); }
 }
 
 static Boolean handler(EventType *e) {
@@ -779,6 +835,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   started = TimGetSeconds();
   noHelper = false;
   VFSFileDelete(vol, BASE "/request");
+  { char nv[4]; readFile(BASE "/night", nv, sizeof(nv)); if (nv[0] == 'n' || nv[0] == 'o') night = nv[0]; }
   kWriteFile(BASE, BASE "/active", "1\n", 2);
   FrmGotoForm(MainForm);
   do {
