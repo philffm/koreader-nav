@@ -34,11 +34,12 @@ return {
     ["quickstart_shown_version"] = 999999999,
     ["color_rendering"] = false,
     ["ridedisplay_host"] = "127.0.0.1",
-    ["ridedisplay_port"] = 8766,
+    ["ridedisplay_port"] = ${PORT:-8766},
     ["ridedisplay_auto_open"] = false,
     ["ridedisplay_auto_night"] = true,
     ["ridedisplay_rider"] = "${RIDER:-race}",
     ["ridedisplay_rotation"] = $5,
+${EXTRA:-}
     ["home_dir"] = "$HOME_DIR",
     ["lastdir"] = "$HOME_DIR",
 }
@@ -82,3 +83,9 @@ shot settings  settings.png   $W $H 0 settings
 shot sosbutton sos-button.png $W $H 0
 shot soscountdown sos-countdown.png $W $H 0
 shot sossent   sos-sent.png   $W $H 0
+(EXTRA='    ["ridedisplay_street_level"] = "main",'; shot map route-main.png $W $H 0)
+(EXTRA='    ["ridedisplay_street_level"] = "off",'; shot map route-off.png $W $H 0)
+shot bike      settings-screen.png $W $H 0 settings,settings/go/screen
+shot settings  settings-phone.png  $W $H 0 settings,settings/go/connection
+shot sosfailed sos-failed.png $W $H 0
+(PORT=1; shot ready no-phone.png $W $H 0)

@@ -45,6 +45,8 @@ def scene(name):
         s.update(sos=dict(ready=True, phase="countdown", left=8, to=["Alex", "Sam"], dial=False, number="112"))
     elif name == "sossent":
         s.update(sos=dict(ready=True, phase="sent", to=["Alex", "Sam"], ok=["Alex", "Sam"], sent_at=int(time.time() * 1000), dial=True, number="112"))
+    elif name == "sosfailed":
+        s.update(sos=dict(ready=True, phase="failed", to=["Alex", "Sam"], ok=[], dial=True, number="112"))
     elif name == "settings":
         s = dict(v=1, status="idle", source="app.comaps", session_state="RouteNotStarted", **COMMON, media=MUSIC)
         s.update(places=["Home", "Work"], strava=None)

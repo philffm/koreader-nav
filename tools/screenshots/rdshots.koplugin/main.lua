@@ -48,12 +48,15 @@ function Shots:check()
             self.steady = self.steady + 1
         end
         -- Two quiet checks in a row (1 s) after a poll: take a fully refreshed picture.
-        -- A screen behind a tap: RD_TAP names the start of the tap region to press first.
-        local tap = os.getenv("RD_TAP")
-        if self.steady >= 2 and tap and tap ~= "" and not self.tapped then
+        -- A screen behind taps: RD_TAP lists the start of the tap regions to press, comma-separated, in order.
+        local taps = {}
+        for t in (os.getenv("RD_TAP") or ""):gmatch("[^,]+") do taps[#taps + 1] = t end
+        self.tapped = self.tapped or 0
+        if self.steady >= 2 and self.tapped < #taps then
+            local tap = taps[self.tapped + 1]
             for _, r in ipairs(ride.regions) do
                 if tostring(r.action):sub(1, #tap) == tap then
-                    self.tapped, self.steady = true, 0
+                    self.tapped, self.steady = self.tapped + 1, 0
                     ride:onTapControl(nil, { pos = { x = r.x + math.floor(r.w / 2), y = r.y + math.floor(r.h / 2) } })
                     break
                 end

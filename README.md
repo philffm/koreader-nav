@@ -60,6 +60,54 @@ How the pieces fit and how features stay together: [docs/architecture.md](docs/a
 | <img src="docs/screenshots/sos-button.png" alt="SOS ring in the header"> | <img src="docs/screenshots/sos-countdown.png" alt="Emergency countdown with Cancel"> | <img src="docs/screenshots/sos-sent.png" alt="Alert sent, call 112, stop sharing"> |
 | The ring in the header when contacts are set up; hold it to start. | Eight seconds to cancel, or send now. | Contacts have your position, updated every minute; call 112 or stop. |
 
+| Street map | Arrow only | Climb |
+|---|---|---|
+| <img src="docs/screenshots/route.png" alt="Street map"> | <img src="docs/screenshots/arrow.png" alt="Arrow only"> | <img src="docs/screenshots/climb.png" alt="Climb"> |
+| The streets around you behind the route line, thin and quiet. Tap the map for the big arrow. | Tap the map again: the big arrow, with the places around you as small badges. | A climb ahead: how far, how much it gains, and the profile with where you are on it. |
+
+| Main streets | No streets | Walk with |
+|---|---|---|
+| <img src="docs/screenshots/route-main.png" alt="Main streets"> | <img src="docs/screenshots/route-off.png" alt="No streets"> | <img src="docs/screenshots/settings-screen.png" alt="Walk with"> |
+| Settings → Screen → Street map: all streets, main streets only, or none. | Off: the route line alone. Faster on a slow link and calmer to read. | Settings → Screen: the light, night mode, Street map, and which map app Walk opens. |
+
+| More places | All places | Connection |
+|---|---|---|
+| <img src="docs/screenshots/bike-more.png" alt="More places"> | <img src="docs/screenshots/bike-places.png" alt="All places"> | <img src="docs/screenshots/settings-phone.png" alt="Connection"> |
+| More places than fit: the last button says More places. | The full list, one tap back. The bikes stay where they were. | Settings → Phone connection: status, find the phone, address, pairing code. |
+
+| Places around you | Ride there? | Apps |
+|---|---|---|
+| <img src="docs/screenshots/places.png" alt="Places around you"> | <img src="docs/screenshots/place-ask.png" alt="Ride there?"> | <img src="docs/screenshots/apps.png" alt="Apps"> |
+| Water, toilets, cafés and more around you, with distance and a direction arrow; tap one to ride there. | A place asks first, because it replaces the route in CoMaps: one tap to go, one to keep your route. | Big tiles for the apps you chose, to open on the phone from the reader. |
+
+| Bike docks | Ride to this dock? | Music queue |
+|---|---|---|
+| <img src="docs/screenshots/docks.png" alt="Bike docks"> | <img src="docs/screenshots/dock-ask.png" alt="Ride to this dock?"> | <img src="docs/screenshots/queue.png" alt="Music queue"> |
+| Bike docks at your destination, with free docks, bikes and the distance to your goal; Go starts the route there. | Go on a dock asks first, and says the route in CoMaps is replaced. | Up next: the coming songs, with Close to go back. |
+
+| Arrived | Strava | Long names |
+|---|---|---|
+| <img src="docs/screenshots/arrived.png" alt="Arrived"> | <img src="docs/screenshots/strava.png" alt="Strava"> | <img src="docs/screenshots/long.png" alt="Long names"> |
+| The ride in one line when you get there, and a button to the places you use most. | A Strava button in the stats card, until you start recording. | Long street names get a smaller line instead of pushing things off the screen. |
+
+| Other languages | A note | Alert not sent |
+|---|---|---|
+| <img src="docs/screenshots/intl.png" alt="Other languages"> | <img src="docs/screenshots/cheer.png" alt="A note"> | <img src="docs/screenshots/sos-failed.png" alt="Alert not sent"> |
+| Greek, Japanese and umlauts draw the same way; what does not fit gets “…”. | A short note at the top, like “Half way!”, for a few seconds. | If the alert does not go out: call 112, try again, or close. |
+
+| No phone |
+|---|
+| <img src="docs/screenshots/no-phone.png" alt="No phone"> |
+| If the phone cannot be reached: a button looks for it on this Wi-Fi. |
+
+
+**On the phone** (the ride view inside the app, same model as the reader; made-up data)
+
+| Riding | SOS ready | Countdown | Ready |
+|---|---|---|---|
+| <img src="docs/screenshots/phone-ride.png" alt="Phone ride view with street map"> | <img src="docs/screenshots/phone-sos-ready.png" alt="SOS button in the header"> | <img src="docs/screenshots/phone-sos.png" alt="Emergency countdown"> | <img src="docs/screenshots/phone-ready.png" alt="Phone ready screen"> |
+| Arrow, places, the street map (tap it to change All streets / Main streets / Off), stats and music. | The SOS button sits in the header. | The same countdown as on the reader. | Places and the nearest bike stations. |
+
 ## Features
 
 **Navigation**
@@ -216,7 +264,7 @@ Point the plugin at the fake phone with Velin → Phone address → your compute
 **Android app:** `cd android && ./gradlew assembleDebug`. It needs JDK 17 or newer; Android Studio's own works:
 `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"` on macOS.
 
-**Screenshots:** `tools/screenshots/make.sh /path/to/KOReader.app` renders every screen above with the real plugin in KOReader's
+**Screenshots:** `tools/screenshots/make.sh /path/to/KOReader.app` renders every reader screen above (and `tools/screenshots/phone.py` the phone's own view) with the real plugin in KOReader's
 desktop build (macOS builds: the [nightly releases](https://github.com/koreader/koreader/releases/tag/ota)).
 
 | Path | What |
