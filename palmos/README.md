@@ -49,6 +49,9 @@ this repository alone. The finished app is `Ride.prc`, one of the apps in kindle
   when none, the suggested one ringed twice), the suggested one also in a bar under the map with Go; a tap on a dot asks
   "Ride to this dock?" once. Places along the way are small boxes (kind, distance). Without the map (big arrow) they are
   three badges under the arrow. Kinds are short words, not pictures. Not run on a device.
+- **Climb ahead and route problem**: in the big arrow view a strip shows the route's heights (black ahead, you as a
+  line) and, when a steep stretch is near, "Climb 200 m, 18 m up, 9%". If the phone says why a route could not start,
+  the Ready screen shows it. Not run on a device.
 - **Places and Apps in the bar**: Places lists what is nearby, nearest first; tapping one asks "Ride there?" and then
   starts the route. Apps (when stopped, and switched on in Velin) lists the phone's app tiles. Which list is open is
   kept by `ride.sh` (30 s, then it closes), as the KOReader plugin does with its timers; the helper sends the phone

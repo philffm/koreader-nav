@@ -40,6 +40,12 @@ static Int16 dkX[MAXDK], dkY[MAXDK], plX[MAXMK], plY[MAXMK];
 static const char *dkFree[MAXDK], *dkId[MAXDK], *pl[MAXMK][3], *dbest[4], *mk[MAXMK][6];
 static Boolean dkBest[MAXDK], hasDbest;
 static UInt16 ndk, npl, nmk;
+// The climb ahead: the route's heights (0..100), where you are, the steep stretch just ahead; a route problem the phone reports
+#define MAXPF 48
+static UInt8 pfH[MAXPF];
+static UInt16 npf, pfDone;
+static const char *climbL, *climbUp, *climbGr, *rprob;
+static Boolean hasClimb;
 static const char *lvl;   // all, main or off: how many streets; a tap on the map changes it
 static Coord mapTop;      // where the map is on screen (0: none)
 // My bike: the chip, the nearest stations (with the map apps that can walk there) and the picker
@@ -90,7 +96,7 @@ static void parse(void) {
   nhead = ndetail = ninstr = ncell = nplace = nnote = 0;
   hasMedia = hasCall = hasMsg = hasConfirm = false;
   nrt = nst = 0; hasTurn = false; lvl = "all"; mapTop = 0; youX = 201; youY = 234;
-  ndk = npl = nmk = 0; hasDbest = false;
+  ndk = npl = nmk = 0; hasDbest = false; npf = 0; hasClimb = false; rprob = "";
   hasPin = hasAppsBtn = hasPanel = hasApps = false; nprow = narow = 0; pempty = "";
   hasSos = hasSosBtn = false; sosPhase = sosLeft = sosTo = sosNum = sosSent = ""; sosDial = false;
   hasBike = hasPick = false; nbapp = nbnear = nptype = 0; bikeChip = bikeNote = "";
@@ -125,6 +131,17 @@ static void parse(void) {
     else if (!StrCompare(k, "rt") && nrt < MAXRT) rt[nrt++] = field(&line);
     else if (!StrCompare(k, "st") && nst < MAXSTR) { stMajor[nst] = field(&line)[0] == '1'; st[nst++] = field(&line); }
     else if (!StrCompare(k, "lvl")) lvl = field(&line);
+    else if (!StrCompare(k, "rprob")) rprob = field(&line);
+    else if (!StrCompare(k, "prof")) {
+      const char *c;
+      pfDone = StrAToI(field(&line)); npf = 0;
+      for (c = field(&line); *c && npf < MAXPF; npf++) {
+        pfH[npf] = (UInt8)StrAToI(c);
+        while (*c && *c != ',') c++;
+        if (*c == ',') c++;
+      }
+    }
+    else if (!StrCompare(k, "climb")) { climbL = field(&line); climbUp = field(&line); climbGr = field(&line); hasClimb = true; }
     else if (!StrCompare(k, "dk") && ndk < MAXDK) { dkX[ndk] = StrAToI(field(&line)); dkY[ndk] = StrAToI(field(&line)); dkFree[ndk] = field(&line); dkBest[ndk] = field(&line)[0] == '1'; dkId[ndk] = field(&line); ndk++; }
     else if (!StrCompare(k, "pl") && npl < MAXMK) { plX[npl] = StrAToI(field(&line)); plY[npl] = StrAToI(field(&line)); pl[npl][0] = field(&line); pl[npl][1] = field(&line); pl[npl][2] = field(&line); npl++; }
     else if (!StrCompare(k, "dbest")) { UInt16 i; for (i = 0; i < 4; i++) dbest[i] = field(&line); hasDbest = true; }
@@ -522,6 +539,18 @@ static void draw(void) {
       y += 50;
       ncell = 0;   // the bar takes the place of the numbers
     }
+    if (!mapped && npf >= 3 && y + 40 + 56 <= by - 4) {   // the climb ahead: the route's heights, a line where you are
+      Coord pw = W - 20, ph = 30, j, x0 = 10;
+      for (j = 0; j < npf; j++) {
+        Coord x1 = x0 + (Coord)((Int32)pw * j / (npf - 1)), hh = 2 + (Coord)((Int32)(ph - 2) * pfH[j] / 100);
+        Coord wd = (Coord)((Int32)pw / (npf - 1)) + 1;
+        kFill(x1, y + 4 + ph - hh, wd, hh, j * 100 / (npf - 1) >= pfDone);   // black ahead, white behind
+      }
+      kFill(10, y + 4 + ph, pw, 2, true);
+      kFill(x0 + (Coord)((Int32)pw * pfDone / 100) - 1, y, 3, ph + 8, true);
+      y += ph + 12;
+      if (hasClimb) { char cl[48]; StrPrintF(cl, "Climb %s, %s m up, %s%%", climbL, climbUp, climbGr); kText(cl, 10, y, boldFont, false); y += 20; }
+    }
     for (i = 0; !(mapped && (hasCall || hasMsg)) && i < ncell; i++) {   // to go, arrive, street or speed
       Coord cw = W / ncell, x = i * cw;
       kText(cellL[i], x + 8, y + 2, stdFont, false);
@@ -559,6 +588,7 @@ static void draw(void) {
     Boolean havePlaces = nplace > 0;
     wrapC(title, 60 + top, largeBoldFont);
     y = 96 + top;
+    if (*rprob) { wrapC(rprob, y, boldFont); y += 22; }
     if (!havePlaces) for (i = 0; i < ndetail; i++, y += 22) wrapC(detail[i], y, stdFont);
     if (placesAll && havePlaces) {
       Coord half = (W - 60) / 2;

@@ -98,6 +98,7 @@ else
 end
 
 put("mode", model.mode)
+if model.route_problem then put("rprob", model.route_problem) end
 if model.sos_button then put("sosbtn", "1") end
 if model.places_button then put("pin", "1") end
 if model.apps_button then put("appsbtn", "1") end
@@ -123,6 +124,19 @@ if model.mode == "nav" then
   for _, c in ipairs(model.cells or {}) do put("cell", c[1], c[2], c.action or "") end
   if model.progress then put("progress", tostring(math.floor(model.progress * 100))) end
   for _, n in ipairs(model.notes or {}) do put("note", n) end
+  -- The climb ahead: up to 48 heights scaled 0..100, where you are (percent), and the steep stretch just ahead.
+  local pf = model.profile
+  if pf and pf.heights and #pf.heights >= 3 then
+    local lo, hi = math.huge, -math.huge
+    for _, v in ipairs(pf.heights) do lo, hi = math.min(lo, v), math.max(hi, v) end
+    local n, out = math.min(48, #pf.heights), {}
+    for i = 1, n do
+      local v = pf.heights[1 + math.floor((i - 1) * (#pf.heights - 1) / math.max(1, n - 1) + 0.5)]
+      out[i] = math.floor((v - lo) / math.max(10, hi - lo) * 100 + 0.5)
+    end
+    put("prof", math.floor(pf.done * 100), table.concat(out, ","))
+    if pf.climb then put("climb", pf.climb.length, pf.climb.up, pf.climb.grade) end
+  end
   -- The street map: lines in the app's own pixels (a 402 x 232 box, you at the bottom), the route first.
   -- Pixels per metre: fixed, unless stations lie around the goal; then the picture is fitted to take them in.
   local scale = 0.62
