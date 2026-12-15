@@ -46,7 +46,8 @@ while :; do
         ui/places) if [ "$ui" = places ]; then ui=; else ui=places; uiuntil=$((now + 30)); [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/places"; fi; seq= ;;
         ui/apps) if [ "$ui" = apps ]; then ui=; else ui=apps; uiuntil=$((now + 30)); fi; seq= ;;
         ui/ask/*) ask=${cmd#ui/ask/}; askuntil=$((now + 20)); ui=; seq= ;;
-        place/*|app/*) ask=; ui=; [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/$cmd"; seq= ;;
+        ui/dockask/*) ask=d:${cmd#ui/dockask/}; askuntil=$((now + 20)); ui=; seq= ;;
+        place/*|app/*|dock/*) ask=; ui=; [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/$cmd"; seq= ;;
         *) [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/$cmd"; seq= ;;
       esac
     done < $T/request

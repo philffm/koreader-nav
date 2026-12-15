@@ -13,7 +13,7 @@
 enum { B_PLAY = 1, B_PREV, B_NEXT, B_VOLDOWN, B_VOLUP, B_ANSWER, B_DECLINE, B_REPLY, B_DISMISS, B_YES, B_NO,
   B_SETUP, B_STRAVA, B_BIKE, B_OWN, B_SHARED, B_REMEMBER, B_DONE, B_SOS, B_VOICE, B_GEAR, B_SOSCANCEL, B_SOSNOW,
   B_SOSSTOP, B_STOPYES, B_STOPNO, B_SOSDIAL, B_SOSRETRY, B_SOSCLOSE, B_PIN, B_APPS, B_PBACK, B_MORE, B_PLBACK, B_WALKAPP, B_PLACE = 100, B_TYPE = 200,
-  B_GO = 300, B_PROW = 400, B_AROW = 420 };
+  B_GO = 300, B_PROW = 400, B_AROW = 420, B_DK = 440, B_MK = 450, B_PL = 460, B_DGO = 470 };
 
 static UInt16 vol;
 static char raw[MAXL], shown[MAXL], buf[MAXL];
@@ -32,6 +32,14 @@ static const char *rt[MAXRT], *st[MAXSTR];
 static Boolean stMajor[MAXSTR], hasTurn;
 static UInt16 nrt, nst;
 static Int16 youX, youY, turnX, turnY;
+// Bike docks as dots with the free docks (on the map), the suggested one with Go, places on the map,
+// and the badges around the arrow when there is no map: slot, kind, distance, direction, id, free
+#define MAXDK 5
+#define MAXMK 3
+static Int16 dkX[MAXDK], dkY[MAXDK], plX[MAXMK], plY[MAXMK];
+static const char *dkFree[MAXDK], *dkId[MAXDK], *pl[MAXMK][3], *dbest[4], *mk[MAXMK][6];
+static Boolean dkBest[MAXDK], hasDbest;
+static UInt16 ndk, npl, nmk;
 static const char *lvl;   // all, main or off: how many streets; a tap on the map changes it
 static Coord mapTop;      // where the map is on screen (0: none)
 // My bike: the chip, the nearest stations (with the map apps that can walk there) and the picker
@@ -82,6 +90,7 @@ static void parse(void) {
   nhead = ndetail = ninstr = ncell = nplace = nnote = 0;
   hasMedia = hasCall = hasMsg = hasConfirm = false;
   nrt = nst = 0; hasTurn = false; lvl = "all"; mapTop = 0; youX = 201; youY = 234;
+  ndk = npl = nmk = 0; hasDbest = false;
   hasPin = hasAppsBtn = hasPanel = hasApps = false; nprow = narow = 0; pempty = "";
   hasSos = hasSosBtn = false; sosPhase = sosLeft = sosTo = sosNum = sosSent = ""; sosDial = false;
   hasBike = hasPick = false; nbapp = nbnear = nptype = 0; bikeChip = bikeNote = "";
@@ -116,6 +125,10 @@ static void parse(void) {
     else if (!StrCompare(k, "rt") && nrt < MAXRT) rt[nrt++] = field(&line);
     else if (!StrCompare(k, "st") && nst < MAXSTR) { stMajor[nst] = field(&line)[0] == '1'; st[nst++] = field(&line); }
     else if (!StrCompare(k, "lvl")) lvl = field(&line);
+    else if (!StrCompare(k, "dk") && ndk < MAXDK) { dkX[ndk] = StrAToI(field(&line)); dkY[ndk] = StrAToI(field(&line)); dkFree[ndk] = field(&line); dkBest[ndk] = field(&line)[0] == '1'; dkId[ndk] = field(&line); ndk++; }
+    else if (!StrCompare(k, "pl") && npl < MAXMK) { plX[npl] = StrAToI(field(&line)); plY[npl] = StrAToI(field(&line)); pl[npl][0] = field(&line); pl[npl][1] = field(&line); pl[npl][2] = field(&line); npl++; }
+    else if (!StrCompare(k, "dbest")) { UInt16 i; for (i = 0; i < 4; i++) dbest[i] = field(&line); hasDbest = true; }
+    else if (!StrCompare(k, "mark") && nmk < MAXMK) { UInt16 i; for (i = 0; i < 6; i++) mk[nmk][i] = field(&line); nmk++; }
     else if (!StrCompare(k, "you")) { youX = StrAToI(field(&line)); youY = StrAToI(field(&line)); }
     else if (!StrCompare(k, "turn")) { turnX = StrAToI(field(&line)); turnY = StrAToI(field(&line)); hasTurn = true; }
     else if (!StrCompare(k, "bike")) { bikeChip = field(&line); bikeNote = field(&line); hasBike = true; }
@@ -232,6 +245,34 @@ static void polyline(const char *s, Coord ox, Coord oy, Int16 half, Boolean join
   }
 }
 // you: an arrow pointing up, with a white edge
+// a filled disc, row by row
+static void disc(Coord cx, Coord cy, Coord r, Boolean black) {
+  Coord dy;
+  for (dy = -r; dy <= r; dy++) {
+    Coord hw = 0;
+    while ((hw + 1) * (hw + 1) + dy * dy <= r * r) hw++;
+    kFill(cx - hw, cy + dy, 2 * hw + 1, 1, black);
+  }
+}
+// a place kind in two or three letters (Palm has no pictures for them)
+static const char *kindShort(const char *k) {
+  if (!StrCompare(k, "water")) return "Wa";
+  if (!StrCompare(k, "cafe")) return "Cafe";
+  if (!StrCompare(k, "toilets")) return "WC";
+  if (!StrCompare(k, "bakery")) return "Bak";
+  if (!StrCompare(k, "pump")) return "Pump";
+  if (!StrCompare(k, "shop")) return "Shop";
+  if (!StrCompare(k, "station")) return "Stn";
+  if (!StrCompare(k, "shelter")) return "Roof";
+  if (!StrCompare(k, "parking")) return "P";
+  return "Pl";
+}
+// the way to a place as a short mark
+static const char *dirMark(const char *d) {
+  Int16 v = StrAToI(d);
+  if (!d[0]) return "";
+  return v <= -90 ? "<" : v < 0 ? "<^" : v == 0 ? "^" : v < 90 ? "^>" : ">";
+}
 static void youMark(Coord x, Coord y) {
   Int16 big[8] = { x, y - 26, x + 18, y + 18, x, y + 8, x - 18, y + 18 }, small[8] = { x, y - 20, x + 13, y + 13, x, y + 6, x - 13, y + 13 };
   ink = false; fillPoly(big, 4); ink = true; fillPoly(small, 4);
@@ -397,6 +438,27 @@ static void draw(void) {
       ink = true; for (j = 0; j < nrt; j++) polyline(rt[j], ox, mt, 5, true);
       if (hasTurn) { kFill(ox + turnX - 12, mt + turnY - 12, 24, 24, false); kFrame(ox + turnX - 12, mt + turnY - 12, 24, 24, 4); }
       youMark(ox + youX, mt + youY);
+      for (j = 0; j < npl; j++) {   // places on the way: kind and distance in a little box
+        char lb[24];
+        Coord bw, bx, by2 = mt + plY[j] - 11;
+        StrPrintF(lb, "%s %s", kindShort(pl[j][0]), pl[j][1]);
+        bw = kTextW(lb, stdFont) + 10;
+        bx = ox + plX[j] - bw / 2;
+        kFill(bx, by2, bw, 22, false); kFrame(bx, by2, bw, 22, 2);
+        kText(lb, bx + 5, by2 + 3, stdFont, false);
+        kAdd(B_PL + j, "", bx, by2, bw, 22);
+      }
+      for (j = 0; j < ndk; j++) {   // stations: the number is the free docks; 0 is an empty ring; the suggested one has a ring
+        Coord cx = ox + dkX[j], cy = mt + dkY[j], r = 16;
+        Boolean any = StrAToI(dkFree[j]) > 0;
+        if (dkBest[j]) { disc(cx, cy, r + 8, true); disc(cx, cy, r + 5, false); }
+        if (any) { disc(cx, cy, r + 3, false); disc(cx, cy, r, true); }
+        else { disc(cx, cy, r + 3, true); disc(cx, cy, r, false); }
+        { FontID old = FntSetFont(largeBoldFont); Coord tw = FntCharsWidth(dkFree[j], StrLen(dkFree[j]));
+          kText(dkFree[j], cx - tw / 2, cy - 9, largeBoldFont, any);
+          FntSetFont(old); }
+        kAdd(B_DK + j, "", cx - r - 6, cy - r - 6, 2 * r + 12, 2 * r + 12);
+      }
       { const char *lab = !StrCompare(lvl, "off") ? "No streets" : !StrCompare(lvl, "main") ? "Main streets" : "All streets";   // a tap here changes it
         Coord lw = kTextW(lab, stdFont);
         kFill(W - lw - 12, mt + 2, lw + 8, 16, false); kText(lab, W - lw - 8, mt + 2, stdFont, false); }
@@ -432,6 +494,34 @@ static void draw(void) {
     for (i = 0; !mapped && i < ninstr && i < 2; i++, y += 24) wrapC(instr[i], y, largeBoldFont);
     if (!mapped && *banner) { kFill(0, y, W, 26, true); kText(banner, (W - kTextW(banner, boldFont)) / 2, y + 3, boldFont, true); y += 28; }
     if (!mapped && *progress) { Coord w = (Coord)((Int32)(W - 24) * StrAToI(progress) / 100); kFrame(10, y + 4, W - 20, 10, 2); kFill(12, y + 6, w, 6, true); y += 18; }
+    if (!mapped && nmk) {   // the big arrow without the map: places and stations as three badges
+      Coord cw = (W - 12) / 3;
+      for (i = 0; i < nmk; i++) {
+        char lb[32];
+        Coord bx = 6 + i * cw;
+        const char *dir = dirMark(mk[i][3]);
+        if (!StrCompare(mk[i][1], "dock")) StrPrintF(lb, "%s: %s %s", mk[i][5], mk[i][2], dir);
+        else StrPrintF(lb, "%s %s %s", kindShort(mk[i][1]), mk[i][2], dir);
+        kFill(bx, y, cw - 4, 32, false); kFrame(bx, y, cw - 4, 32, 2);
+        { Coord len = StrLen(lb); while (len > 1 && kTextW(lb, boldFont) > cw - 14) lb[--len] = 0; }
+        kText(lb, bx + 5, y + 7, boldFont, false);
+        kAdd(B_MK + i, "", bx, y, cw - 4, 32);
+      }
+      y += 38;
+    }
+    if (mapped && hasDbest && !hasCall && !hasMsg) {   // the suggested station: name, free docks, and Go
+      char lb[64];
+      Coord len;
+      kFrame(6, y, W - 12, 46, 2);
+      StrNCopy(lb, dbest[1], sizeof(lb) - 1); lb[sizeof(lb) - 1] = 0;
+      len = StrLen(lb); while (len > 1 && kTextW(lb, boldFont) > W - 12 - 110 - 20) lb[--len] = 0;
+      kText(lb, 14, y + 4, boldFont, false);
+      StrPrintF(lb, "%s free, %s from goal", dbest[2], dbest[3]);
+      kText(lb, 14, y + 24, stdFont, false);
+      button(B_DGO, "Go", W - 12 - 90, y + 4, 90, 38, true);
+      y += 50;
+      ncell = 0;   // the bar takes the place of the numbers
+    }
     for (i = 0; !(mapped && (hasCall || hasMsg)) && i < ncell; i++) {   // to go, arrive, street or speed
       Coord cw = W / ncell, x = i * cw;
       kText(cellL[i], x + 8, y + 2, stdFont, false);
@@ -598,7 +688,14 @@ static void tap(Coord x, Coord y) {
     }
     return;
   }
-  if (k->id >= B_AROW) { if (k->id - B_AROW < narow) { StrPrintF(s, "app/%s", arow[k->id - B_AROW][0]); request(s); } }
+  if (k->id == B_DGO) { if (hasDbest) { StrPrintF(s, "dock/%s", dbest[0]); request(s); } }
+  else if (k->id >= B_DK && k->id < B_DK + MAXDK) { if (k->id - B_DK < ndk) { StrPrintF(s, "ui/dockask/%s", dkId[k->id - B_DK]); request(s); } }
+  else if (k->id >= B_MK && k->id < B_MK + MAXMK) {
+    UInt16 n = k->id - B_MK;
+    if (n < nmk && mk[n][4][0]) { StrPrintF(s, !StrCompare(mk[n][1], "dock") ? "ui/dockask/%s" : "ui/ask/%s", mk[n][4]); request(s); }
+  }
+  else if (k->id >= B_PL && k->id < B_PL + MAXMK) { if (k->id - B_PL < npl) { StrPrintF(s, "ui/ask/%s", pl[k->id - B_PL][2]); request(s); } }
+  else if (k->id >= B_AROW) { if (k->id - B_AROW < narow) { StrPrintF(s, "app/%s", arow[k->id - B_AROW][0]); request(s); } }
   else if (k->id >= B_PROW) { if (k->id - B_PROW < nprow) { StrPrintF(s, "ui/ask/%s", prow[k->id - B_PROW][0]); request(s); } }
   else if (k->id >= B_GO) {
     UInt16 n = k->id - B_GO, st = n / MAXAPP, ap = n % MAXAPP;

@@ -90,8 +90,9 @@ else
   local ui, ask, level = arg[5] or "", arg[6] or "", arg[7] or ""
   if level ~= "main" and level ~= "off" then level = "all" end
   street_level = level
+  -- "d:<id>" is a station being asked about, a plain id a place
   local ctx = { now = os.time(), pending_skip = skip ~= "" and skip or nil, places_open = ui == "places", apps_open = ui == "apps",
-    place_ask = ask ~= "" and ask or nil }
+    place_ask = ask ~= "" and ask:sub(1, 2) ~= "d:" and ask or nil, dock_ask = ask:sub(1, 2) == "d:" and ask:sub(3) or nil }
   model = NavState.model(state, not state and "Velin sent data this can't read" or nil, ctx)
   if age and age >= NavState.STALE_AFTER and model.mode == "nav" then model = NavState.stale(model, age, ctx) end
 end
@@ -123,7 +124,17 @@ if model.mode == "nav" then
   if model.progress then put("progress", tostring(math.floor(model.progress * 100))) end
   for _, n in ipairs(model.notes or {}) do put("note", n) end
   -- The street map: lines in the app's own pixels (a 402 x 232 box, you at the bottom), the route first.
-  local map = model.path and NavState.mapLines(model.path, MAP_W, MAP_H, 0.62, 420)
+  -- Pixels per metre: fixed, unless stations lie around the goal; then the picture is fitted to take them in.
+  local scale = 0.62
+  if model.path and model.path.docks then
+    local far, side = 150, 40
+    for _, p in ipairs(model.path.points) do far, side = math.max(far, p[2]), math.max(side, math.abs(p[1])) end
+    for _, d in ipairs(model.path.docks) do
+      far, side = math.max(far, math.min(d.y + 30, far * 1.4)), math.max(side, math.min(math.abs(d.x) + 30, side * 2))
+    end
+    scale = math.min(0.62, (MAP_H * 0.78 - 24) / far, (MAP_W / 2 - 24) / side)
+  end
+  local map = model.path and NavState.mapLines(model.path, MAP_W, MAP_H, scale, 420)
   if map then
     put("lvl", street_level)
     if street_level == "off" then map.streets = {}
@@ -136,6 +147,33 @@ if model.mode == "nav" then
     if map.turn then put("turn", map.turn[1], map.turn[2]) end
     for _, l in ipairs(map.route) do put("rt", table.concat(l.points, ",")) end
     for _, l in ipairs(map.streets) do put("st", l.major and "1" or "0", table.concat(l.points, ",")) end
+    -- Stations: where they lie in the box, the free docks, whether it is the suggested one, its id.
+    local cx, cy = MAP_W / 2, MAP_H * 0.78
+    for i, d in ipairs(model.path.docks or {}) do
+      if i <= 5 then
+        local px = math.max(16, math.min(MAP_W - 16, math.floor(cx + d.x * scale)))
+        local py = math.max(16, math.min(MAP_H - 16, math.floor(cy - d.y * scale)))
+        put("dk", px, py, d.free, d.best and "1" or "0", d.id)
+      end
+    end
+    -- Places along the way, as little boxes on the map: kind, distance, id.
+    for i, pl in ipairs(model.path.places or {}) do
+      if i <= 3 and pl.id then
+        local px = math.max(30, math.min(MAP_W - 30, math.floor(cx + pl.x * scale)))
+        local py = math.max(14, math.min(MAP_H - 14, math.floor(cy - pl.y * scale)))
+        put("pl", px, py, pl.kind, pl.dist, pl.id)
+      end
+    end
+  end
+  -- The suggested station: a bar under the map with Go.
+  if model.docks and model.docks.on_map and model.docks.best then
+    for _, d in ipairs(model.docks.rows) do
+      if d.id == model.docks.best then put("dbest", d.id, d.name, d.free, d.goal) end
+    end
+  end
+  -- The big arrow without the map: places and stations as badges (slot, kind, distance, direction, id, free).
+  for i, m in ipairs(model.marks or {}) do
+    if i <= 3 then put("mark", m.slot, m.kind, m.dist, m.dir or "", m.id or "", m.free or "") end
   end
 else
   put("title", model.title)
@@ -160,6 +198,9 @@ if m then put("media", m.controls and "1" or "0", m.playing and "1" or "0", m.sk
 if model.call then put("call", model.call.ringing and "1" or "0", model.call.title, model.call.name) end
 if model.message then put("msg", model.message.can_reply and "1" or "0", model.message.from, model.message.text) end
 local c = model.confirm
+if c and not c.action and c.id and c.goal then   -- a station: "Ride to this dock?"
+  c = { action = "dock/" .. c.id, title = "Ride to this dock?", name = c.name, decline = "Keep my route" }
+end
 if c and c.action then
   put("confirm", c.action, c.title, c.name, c.decline or "No")
 end
