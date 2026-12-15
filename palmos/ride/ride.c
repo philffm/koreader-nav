@@ -12,7 +12,7 @@
 
 enum { B_PLAY = 1, B_PREV, B_NEXT, B_VOLDOWN, B_VOLUP, B_ANSWER, B_DECLINE, B_REPLY, B_DISMISS, B_YES, B_NO,
   B_SETUP, B_STRAVA, B_BIKE, B_OWN, B_SHARED, B_REMEMBER, B_DONE, B_SOS, B_VOICE, B_GEAR, B_SOSCANCEL, B_SOSNOW,
-  B_SOSSTOP, B_STOPYES, B_STOPNO, B_SOSDIAL, B_SOSRETRY, B_SOSCLOSE, B_PIN, B_APPS, B_PBACK, B_PLACE = 100, B_TYPE = 200,
+  B_SOSSTOP, B_STOPYES, B_STOPNO, B_SOSDIAL, B_SOSRETRY, B_SOSCLOSE, B_PIN, B_APPS, B_PBACK, B_MORE, B_PLBACK, B_WALKAPP, B_PLACE = 100, B_TYPE = 200,
   B_GO = 300, B_PROW = 400, B_AROW = 420 };
 
 static UInt16 vol;
@@ -39,6 +39,8 @@ static Coord mapTop;      // where the map is on screen (0: none)
 #define MAXAPP 3
 static const char *bikeChip, *bikeNote, *bapp[MAXAPP][2], *bnear[MAXST][2], *pick[4], *ptype[6][3];
 static UInt16 nbapp, nbnear, nptype;
+static UInt16 walkIdx;       // which map app Walk opens (Walk with)
+static Boolean placesAll;    // the full list of saved places
 static Boolean hasBike, hasPick, pickOpen;
 // The emergency alert: its screens, and the SOS button in the bar when contacts are set up
 static const char *sosPhase, *sosLeft, *sosTo, *sosNum, *sosSent;
@@ -462,26 +464,53 @@ static void draw(void) {
     }
     button(B_DONE, "Done", 30, y + 8, W - 60, 44, false);
   } else {
+    // Saved places first, then the bike chip and its stations (one row each, one Walk).
+    // Without places the screen explains itself; with places it just shows them.
+    Boolean havePlaces = nplace > 0;
     wrapC(title, 60 + top, largeBoldFont);
-    for (i = 0, y = 96 + top; i < ndetail; i++, y += 22) wrapC(detail[i], y, stdFont);
-    if (hasBike) {
-      button(B_BIKE, bikeChip, 30, y + 6, W - 60, 38, false);
-      y += 50;
-      if (*bikeNote) { wrapC(bikeNote, y, stdFont); y += 22; }
-      for (i = 0; i < nbnear && y + 80 < H - 90; i++) {
-        UInt16 j;
-        wrapC(bnear[i][1], y, stdFont);
-        y += 22;
-        for (j = 0; j < nbapp; j++) {
-          char g[40];
-          Coord bw = (W - 60) / (nbapp ? nbapp : 1);
-          if (nbapp > 1) StrPrintF(g, "Walk - %s", bapp[j][1]); else StrCopy(g, "Walk");
-          button(B_GO + i * MAXAPP + j, g, 30 + j * bw, y, bw - 4, 34, false);
+    y = 96 + top;
+    if (!havePlaces) for (i = 0; i < ndetail; i++, y += 22) wrapC(detail[i], y, stdFont);
+    if (placesAll && havePlaces) {
+      Coord half = (W - 60) / 2;
+      y = 100 + top;
+      for (i = 0; i < nplace && y + 46 < H - 90; i++) {
+        button(B_PLACE + i, place[i], 30 + (i % 2) * (half + 4), y, half - 4, 38, false);
+        if (i % 2) y += 46;
+      }
+      if (nplace % 2) y += 46;
+      button(B_PLBACK, "Back", 30, y + 4, W - 60, 38, true);
+    } else {
+      UInt16 shown = nplace, room;
+      Boolean more = false;
+      Coord reserve = hasBike ? 50 + (nbnear > 2 ? 2 : nbnear) * 64 + (nbapp > 1 ? 40 : 0) + (*bikeNote ? 22 : 0) : 0;
+      if (havePlaces) y = 100 + top;
+      room = (H - 90 - reserve - y) / 46;
+      if (room < 2) room = 2;
+      if (shown > room) { shown = room; more = true; }
+      for (i = 0; i < shown; i++, y += 46) {
+        if (more && i == shown - 1) button(B_MORE, "More places >", 30, y, W - 60, 38, false);
+        else button(B_PLACE + i, place[i], 30, y, W - 60, 38, false);
+      }
+      if (hasBike) {
+        UInt16 ap = walkIdx < nbapp ? walkIdx : 0;
+        button(B_BIKE, bikeChip, 30, y + 6, W - 60, 38, false);
+        y += 52;
+        if (*bikeNote) { wrapC(bikeNote, y, stdFont); y += 22; }
+        for (i = 0; i < nbnear && i < 2; i++, y += 64) {
+          Int16 len = StrLen(bnear[i][1]);
+          FontID old = FntSetFont(stdFont);
+          while (len && FntCharsWidth(bnear[i][1], len) > W - 60 - 118) len--;
+          WinDrawChars(bnear[i][1], len, 30, y + 8);
+          FntSetFont(old);
+          if (nbapp) button(B_GO + i * MAXAPP + ap, "Walk", W - 30 - 110, y, 110, 40, true);
         }
-        y += 44;
+        if (nbapp > 1 && nbnear) {
+          char g[40];
+          StrPrintF(g, "Walk with %s >", bapp[ap][1]);
+          button(B_WALKAPP, g, 30, y, W - 60, 34, false);
+        }
       }
     }
-    for (i = 0; i < nplace && y + 46 < H - 90; i++, y += 46) button(B_PLACE + i, place[i], 30, y + 6, W - 60, 38, false);
   }
   if (top) drawBar();
   // the bottom: a call or a message comes before the music
@@ -576,7 +605,10 @@ static void tap(Coord x, Coord y) {
     if (st < nbnear && ap < nbapp) { StrPrintF(s, "bike/go/%s/%s", bnear[st][0], bapp[ap][0]); request(s); }
   } else if (k->id >= B_TYPE) {
     if (k->id - B_TYPE < nptype) { StrPrintF(s, "bike/type/%s", ptype[k->id - B_TYPE][0]); request(s); }
-  } else if (k->id == B_BIKE) { pickOpen = true; refresh(true); }
+  } else if (k->id == B_MORE) { placesAll = true; refresh(true); }
+  else if (k->id == B_PLBACK) { placesAll = false; refresh(true); }
+  else if (k->id == B_WALKAPP) { if (nbapp) walkIdx = (walkIdx + 1) % nbapp; refresh(true); }
+  else if (k->id == B_BIKE) { pickOpen = true; refresh(true); }
   else if (k->id == B_DONE) { pickOpen = false; refresh(true); }
   else if (k->id == B_OWN) request("bike/kind/own");
   else if (k->id == B_SHARED) request("bike/kind/shared");

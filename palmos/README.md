@@ -29,7 +29,9 @@ this repository alone. The finished app is `Ride.prc`, one of the apps in kindle
 - The files here are a copy of what kindle-palmos 0.45 ships, with the names changed from RideLink to Velin.
   kindle-palmos still builds from its own copy until you run `tools/sync-palmos.sh` there.
 - **My bike** is in: the chip on the Ready screen, the picker (my bike / shared, the six types, remember for the
-  city) and the nearest stations with one Walk button per installed map app. The helper's output was run on a
+  city) and the nearest two stations, one row each with one Walk button ("Walk with" cycles the map app).
+  The Ready screen is laid out like the reader's: saved places first (no intro line), then the bike chip and its
+  stations; when not all places fit the last button says "More places" and opens the full list with a Back button. The helper's output was run on a
   sample state; the C was only syntax-checked against stub headers, not built or run on a Kindle.
 - **Street map** (the KOReader plugin also draws the streets, thin behind its route line; both let you choose all streets, main streets only or none: in KOReader under Screen settings, on Palm by tapping the map, remembered in `PALM/Ride/streets`; with none the phone is not asked for them): while a route runs the screen is the map, you at
   the bottom pointing up, the route bold, main streets and small streets thin, the next turn ringed, the turn arrow
