@@ -132,17 +132,27 @@ function bottom(m) {
   return mediaBlock(m);
 }
 
+var placesAll = false, walkApp = localStorage.getItem("velin_walk") || "";
+function walkWith(b) {
+  var apps = b.apps || [];
+  for (var i = 0; i < apps.length; i++) if (apps[i].id === walkApp) return apps[i];
+  return apps[0];
+}
+function cycleWalk() { var m = model && model.bike, apps = m ? m.apps || [] : [], a = m ? walkWith(m) : null; if (!a) return;
+  walkApp = apps[(apps.indexOf(a) + 1) % apps.length].id; localStorage.setItem("velin_walk", walkApp); shown = ""; draw(); }
+// The bike chip and, for a shared bike, the two nearest stations: one row each with one Walk button.
 function chipBlock(m) {
   var b = m.bike, h = "";
   if (!b) return "";
   if (m.bikepick) return pickBlock(m.bikepick);
   h += '<button class="chip" onclick="bikeOpen=true;draw()">' + icon(b.icon) + esc(b.chip) + '</button>';
   if (b.note) h += '<div class="station">' + esc(b.note) + '</div>';
-  (b.near || []).forEach(function (st) {
-    h += '<div class="station">' + esc(st.text) + '</div><div class="row">';
-    (b.apps || []).forEach(function (a) { h += btn("Walk" + (b.apps.length > 1 ? " · " + esc(a.name) : ""), "bike/go/" + st.id + "/" + a.id); });
-    h += '</div>';
+  var app = walkWith(b);
+  (b.near || []).slice(0, 2).forEach(function (st) {
+    h += '<div class="row" style="align-items:center"><div class="station" style="flex:1;text-align:left">' + esc(st.text) + '</div>' +
+      (app ? btn("Walk", "bike/go/" + st.id + "/" + app.id, "fill") : "") + '</div>';
   });
+  if ((b.apps || []).length > 1 && (b.near || []).length) h += '<button onclick="cycleWalk()">Walk with ' + esc(app.name) + ' ›</button>';
   return h;
 }
 
@@ -206,11 +216,18 @@ function draw() {
     }).join("") + '</div>';
     (m.notes || []).forEach(function (n) { h += '<div class="notes">' + esc(n) + '</div>'; });
   } else {
+    var places = m.places || [], hasPlaces = places.length > 0;
     h += '<div class="msg"><h1>' + esc(m.title) + '</h1>';
-    String(m.detail || "").split("\n").forEach(function (l) { if (l) h += '<p>' + esc(l) + '</p>'; });
+    // With places the screen says what to do by showing them: no intro line.
+    if (!hasPlaces) String(m.detail || "").split("\n").forEach(function (l) { if (l) h += '<p>' + esc(l) + '</p>'; });
     if (m.route_problem) h += '<p><b>' + esc(m.route_problem) + '</b></p>';
-    h += '<div class="col">' + chipBlock(m);
-    (m.places || []).forEach(function (name, i) { h += btn(esc(name), "route/" + i); });
+    // Places first (four fit with the bikes below), then the bike chip and its stations.
+    var room = m.bike && !placesAll ? 4 : 99, more = places.length > room;
+    h += '<div class="col">';
+    places.forEach(function (name, i) { if (!more || i < room - 1) h += btn(esc(name), "route/" + i); });
+    if (more) h += '<button onclick="placesAll=true;shown=\'\';draw()">More places ›</button>';
+    if (placesAll && places.length) h += '<button class="fill" onclick="placesAll=false;shown=\'\';draw()">Back</button>';
+    if (!placesAll) h += chipBlock(m);
     h += '</div></div>';
   }
   h += bottom(m);
