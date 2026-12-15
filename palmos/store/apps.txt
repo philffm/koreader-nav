@@ -1,0 +1,2 @@
+# Velin as a Shelf source (kindle-palmos, docs/SHELF-SOURCES.md): id|Name|Category|files|creator|description
+ride|Ride|Tools|Ride.prc|Krid|Bike display for Velin on your phone: turns, map, bikes, music, calls (needs 0.46)
