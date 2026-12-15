@@ -45,6 +45,16 @@ android {
     }
 }
 
+// The phone's ride view runs the e-reader's own display logic and uses its icons: copied in before each build
+// into app/src/main/assets/web (git-ignored), so there is one navstate.lua and one set of icons in the repository.
+val syncWebAssets by tasks.registering(Copy::class) {
+    val plugin = File(rootProject.projectDir.parentFile, "koreader/ridedisplay.koplugin")
+    from(plugin) { include("navstate.lua") }
+    from(File(plugin, "icons")) { into("icons") }
+    into(File(projectDir, "src/main/assets/web"))
+}
+tasks.named("preBuild") { dependsOn(syncWebAssets) }
+
 dependencies {
     implementation("com.google.android.material:material:1.12.0")
 }

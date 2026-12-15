@@ -13,9 +13,21 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq luajit
       - name: Display logic tests
         run: luajit koreader/spec/navstate_test.lua
+      - name: Every model field decided for every display
+        run: luajit koreader/spec/model_support_test.lua
       - name: Plugin and Palm helper compile
         run: |
           for f in koreader/ridedisplay.koplugin/*.lua palmos/helper/ride.lua; do luajit -bl "$f" > /dev/null || exit 1; done
+
+  web-view:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The phone's web view builds the same model as the e-reader
+        run: npm install --no-save fengari && node koreader/spec/web_bridge_test.js
 
   palmos-sync:
     # Information only: shows whether kindle-palmos still carries what this repository ships.

@@ -106,8 +106,10 @@ public class RideLinkService extends Service {
                 return Prefs.requirePairing(RideLinkService.this) ? Prefs.pairingCode(RideLinkService.this) : null;
             }
             @Override public long seq() { return seq; }
-            @Override public byte[] page() {
-                try (java.io.InputStream in = getAssets().open("epaper.html")) {
+            @Override public byte[] asset(String name) { return readAsset("web/" + name); }
+            @Override public byte[] page() { return readAsset("web/index.html"); }
+            private byte[] readAsset(String name) {
+                try (java.io.InputStream in = getAssets().open(name)) {
                     java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
                     byte[] buf = new byte[4096];
                     for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);

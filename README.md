@@ -30,7 +30,8 @@ It has two parts:
 | KOReader plugin | `koreader/ridedisplay.koplugin/` | the main reader display; settings, my bike, SOS |
 | Palm OS app (Kindle, PumpkinOS) | `palmos/` | bike display with turns, music, calls; see [palmos/README.md](palmos/README.md) |
 
-The turn-by-turn logic is written once, in `navstate.lua`; the Palm OS variant runs it unchanged (`tools/sync-palmos.sh`).
+The turn-by-turn logic is written once, in `navstate.lua`; the Palm OS variant and the phone's own ride view run it unchanged.
+How the pieces fit and how features stay together: [docs/architecture.md](docs/architecture.md).
 
 ## Screens
 

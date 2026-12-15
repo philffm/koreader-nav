@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Velin</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#fff;color:#000;font-family:"Atkinson Hyperlegible",Verdana,"DejaVu Sans",sans-serif}
+#app{height:100%;width:100%;display:flex;flex-direction:column;overflow:hidden}
+#app>*{min-width:0}
+.bar{display:flex;align-items:center;min-height:44px;border-bottom:3px solid #000;font-size:15px;font-weight:700;padding:0 14px;gap:14px}
+.bar .grow{flex:1}
+.bar .low{font-weight:400}
+button{font:inherit;font-weight:700;color:#000;background:#fff;border:3px solid #000;border-radius:14px;padding:10px 16px;font-size:18px}
+button.fill{background:#000;color:#fff}
+button.on{background:#000;color:#fff}
+.bar button{border:0;padding:8px 6px;font-size:15px}
+.stale{background:#000;color:#fff;text-align:center;font-weight:700;padding:8px;font-size:18px}
+.card{margin:12px 14px;background:#000;color:#fff;border-radius:22px;padding:16px 20px;display:flex;gap:16px;align-items:center}
+.card img{flex:none;width:84px;height:84px;filter:invert(1)}
+.dist{font-size:60px;font-weight:700;line-height:1}
+.dist small{font-size:26px}
+.street{font-size:22px;font-weight:700;margin-top:4px;white-space:pre-line}
+.banner{margin:0 14px 8px;background:#000;color:#fff;text-align:center;font-weight:700;padding:5px;border-radius:10px}
+.map{flex:1;margin:0 14px;border:3px solid #000;border-radius:18px;overflow:hidden;min-height:0}
+.map svg{width:100%;height:100%;display:block}
+.grow1{flex:1}
+.progress{margin:8px 14px 0;height:12px;border:3px solid #000;border-radius:8px;overflow:hidden}
+.progress i{display:block;height:100%;background:#000}
+.cells{margin:10px 14px 4px;border:3px solid #000;border-radius:18px;padding:10px 14px;display:flex;justify-content:space-between;gap:8px;font-weight:700}
+.cells div{flex:none;max-width:60%}.cells div:last-child{flex:1;min-width:0}.cells b{display:block;font-size:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cells i{font-style:normal;font-size:15px}
+.notes{margin:4px 14px;font-size:17px;font-weight:700;text-align:center}
+.msg{flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:0 24px;text-align:center;overflow:auto}
+.msg h1{font-size:42px;margin:0}.msg p{font-size:21px;margin:0;line-height:1.35;white-space:pre-line}
+.col{display:flex;flex-direction:column;gap:10px}
+.row{display:flex;gap:10px}.row button{flex:1;min-width:0;padding-left:4px;padding-right:4px}
+.chip{display:flex;align-items:center;justify-content:center;gap:10px}
+.chip img,.tiles img{width:34px;height:34px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tiles button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px}
+.tiles img{width:52px;height:52px}
+.station{font-size:18px;font-weight:700;margin-top:6px}
+.media{border-top:3px solid #000;padding:8px 14px;font-size:16px;display:flex;flex-direction:column;gap:8px}
+.media .text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.media .row button{padding:6px 4px;font-size:15px}
+.call{border-top:3px solid #000;padding:10px 14px;display:flex;flex-direction:column;gap:8px;text-align:center}
+.call b{font-size:26px}
+</style></head>
+<body><div id="app"></div>
+<script src="/assets/fengari-web.js"></script>
+<script src="/assets/velin-model.js"></script>
+<script>
+var code = (location.hash.match(/code=([^&]+)/) || [])[1] || "", app = document.getElementById("app");
+var model = null, shown = "", last = null, lastErr = null, skip = "", bikeOpen = false;
+
+function esc(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function icon(name) { return '<img src="/assets/icons/' + esc(name) + '.svg" alt="">'; }
+function btn(label, action, cls) { return '<button class="' + (cls || "") + '" onclick="cmd(\'' + esc(action) + '\')">' + label + '</button>'; }
+function pair(c) { return c._a || c; }
+
+// The route ahead, in metres right/ahead of you, as a bold line; you stand near the bottom.
+function mapSvg(path) {
+  var pts = (path && path.points) || [];
+  if (pts.length < 2) return "";
+  var maxY = 1, maxX = 1;
+  pts.forEach(function (p) { maxY = Math.max(maxY, p[1]); maxX = Math.max(maxX, Math.abs(p[0])); });
+  var W = 380, H = 460, s = Math.min((H - 90) / maxY, (W / 2 - 24) / maxX, 2);
+  function X(v) { return (W / 2 + v * s).toFixed(1); } function Y(v) { return (H - 50 - v * s).toFixed(1); }
+  var d = pts.map(function (p, i) { return (i ? "L" : "M") + X(p[0]) + " " + Y(p[1]); }).join("");
+  var turn = path.turn ? '<circle cx="' + X(path.turn[0]) + '" cy="' + Y(path.turn[1]) + '" r="14" fill="#fff" stroke="#000" stroke-width="6"/>' : "";
+  var me = '<path d="M' + (W / 2) + ' ' + (H - 76) + 'l16 34l-16-8l-16 8z" fill="#000" stroke="#fff" stroke-width="4"/>';
+  return '<div class="map"><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMax meet"><path d="' + d +
+    '" fill="none" stroke="#000" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>' + turn + me + '</svg></div>';
+}
+
+function header(m) {
+  var items = (m.header || []).map(function (h) { return '<span class="' + (h.low ? "low" : "") + '">' + esc(h.text) + '</span>'; });
+  var first = items.shift() || "";
+  return '<div class="bar">' + first + '<span class="grow"></span>' + items.join("") +
+    (window.Android ? '<button onclick="Android.close()">Close</button>' : "") + '</div>';
+}
+
+function mediaBlock(m) {
+  if (!m.media) return "";
+  var md = m.media, h = '<div class="media"><div class="text">' + esc(md.text) + '</div>';
+  if (md.controls) {
+    h += '<div class="row">' + btn(md.skip ? "-30s" : "|&lt;&lt;", md.skip ? "media/back30" : "media/prev") + btn(md.playing ? "Pause" : "Play", "media/toggle", "fill") +
+      btn(md.skip ? "+30s" : "&gt;&gt;|", md.skip ? "media/fwd30" : "media/next") + btn("Vol -", "media/voldown") + btn("Vol +", "media/volup") + '</div>';
+  }
+  return h + '</div>';
+}
+
+function bottom(m) {
+  if (m.call) {
+    var c = m.call;
+    return '<div class="call"><b>' + esc(c.name) + '</b><div>' + esc(c.title) + '</div><div class="row">' +
+      (c.ringing ? btn("Decline", "call/decline") + btn("Answer", "call/answer", "fill") : btn("Hang up", "call/decline", "fill")) + '</div></div>';
+  }
+  if (m.message) {
+    var g = m.message;
+    return '<div class="call"><div><b>' + esc(g.from) + '</b></div><div>' + esc(g.text) + '</div><div class="row">' + btn("Dismiss", "message/dismiss") +
+      (g.can_reply ? btn("Reply", "message/reply", "fill") : "") + '</div></div>';
+  }
+  return mediaBlock(m);
+}
+
+function chipBlock(m) {
+  var b = m.bike, h = "";
+  if (!b) return "";
+  if (m.bikepick) return pickBlock(m.bikepick);
+  h += '<button class="chip" onclick="bikeOpen=true;draw()">' + icon(b.icon) + esc(b.chip) + '</button>';
+  if (b.note) h += '<div class="station">' + esc(b.note) + '</div>';
+  (b.near || []).forEach(function (st) {
+    h += '<div class="station">' + esc(st.text) + '</div><div class="row">';
+    (b.apps || []).forEach(function (a) { h += btn("Walk" + (b.apps.length > 1 ? " · " + esc(a.name) : ""), "bike/go/" + st.id + "/" + a.id); });
+    h += '</div>';
+  });
+  return h;
+}
+
+function pickBlock(p) {
+  var h = '<div class="row">' + btn("My bike", "bike/kind/own", p.kind === "own" ? "on" : "") +
+    btn(p.shared_here ? "Shared" + (p.city ? " · " + esc(p.city) : "") : "Shared (none near)", "bike/kind/shared", p.kind === "shared" ? "on" : "") + '</div>';
+  if (p.kind === "own") {
+    h += '<div class="tiles">';
+    p.types.forEach(function (t) { h += '<button class="' + (t.on ? "on" : "") + '" onclick="cmd(\'bike/type/' + esc(t.id) + '\')">' + icon(t.icon) + esc(t.name) + '</button>'; });
+    h += '</div>';
+  }
+  if (p.shared_here && p.city) h += btn("Remember for " + esc(p.city) + ": " + (p.remember ? "on" : "off"), "bike/remember/" + (p.remember ? "off" : "on"), p.remember ? "on" : "");
+  return h + btn("Done", "x", "fill").replace("cmd('x')", "bikeOpen=false;draw()");
+}
+
+function draw() {
+  var ctx = { clock: ("0" + new Date().getHours()).slice(-2) + ":" + ("0" + new Date().getMinutes()).slice(-2), bike_open: bikeOpen };
+  if (skip) ctx.pending_skip = skip;
+  var m;
+  try { m = window.velin.build(last, lastErr, ctx); } catch (e) { app.innerHTML = '<div class="msg"><h1>Error</h1><p>' + esc(e.message) + '</p></div>'; return; }
+  model = m;
+  var h = header(m);
+  if (m.confirm && m.confirm.action) {
+    h += '<div class="msg"><h1>' + esc(m.confirm.title) + '</h1><p><b>' + esc(m.confirm.name) + '</b></p><div class="col">' +
+      btn("Ride there", m.confirm.action, "fill") + btn(esc(m.confirm.decline || "No"), "skip/" + String(m.confirm.action).replace(/^place\//, "")) + '</div></div>';
+  } else if (m.mode === "nav") {
+    if (m.stale) h += '<div class="stale">' + esc(m.stale) + '</div>';
+    else h += '<div class="card">' + (m.icon ? icon(m.icon) : "") + '<div><div class="dist">' + esc(m.dist_value) + ' <small>' + esc(m.dist_unit) + '</small></div><div class="street">' + esc(m.instruction || m.street) + '</div></div></div>';
+    if (m.banner) h += '<div class="banner">' + esc(m.banner) + '</div>';
+    var map = m.path ? mapSvg(m.path) : "";
+    h += map || '<div class="grow1"></div>';
+    if (m.progress != null) h += '<div class="progress"><i style="width:' + Math.round(m.progress * 100) + '%"></i></div>';
+    h += '<div class="cells">' + (m.cells || []).map(function (c) {
+      var p = pair(c); return c.action ? '<div>' + btn(esc(p[0]), c.action, "fill") + '</div>' : '<div><b>' + esc(p[1]) + '</b><i>' + esc(p[0]) + '</i></div>';
+    }).join("") + '</div>';
+    (m.notes || []).forEach(function (n) { h += '<div class="notes">' + esc(n) + '</div>'; });
+  } else {
+    h += '<div class="msg"><h1>' + esc(m.title) + '</h1>';
+    String(m.detail || "").split("\n").forEach(function (l) { if (l) h += '<p>' + esc(l) + '</p>'; });
+    if (m.route_problem) h += '<p><b>' + esc(m.route_problem) + '</b></p>';
+    h += '<div class="col">' + chipBlock(m);
+    (m.places || []).forEach(function (name, i) { h += btn(esc(name), "route/" + i); });
+    h += '</div></div>';
+  }
+  h += bottom(m);
+  if (h !== shown) { app.innerHTML = h; shown = h; }
+}
+
+function req(method, path, cb) {
+  var x = new XMLHttpRequest();
+  x.open(method, path, true);
+  if (code) x.setRequestHeader("X-RideLink-Code", code);
+  x.timeout = 5000;
+  x.onload = function () {
+    try {
+      cb(x.status === 200 ? JSON.parse(x.responseText) : null, x.status === 401 ? "Set the pairing code shown in Velin: open this page from Velin." : x.status === 200 ? null : "HTTP " + x.status);
+    } catch (e) { cb(null, "Velin sent data this can't read"); }
+  };
+  x.onerror = x.ontimeout = function () { cb(null, "Velin on the phone does not answer"); };
+  x.send(method === "POST" ? "" : null);
+}
+function poll() { req("GET", "/state", function (st, err) { last = st; lastErr = err; draw(); }); }
+function cmd(a) { if (/^skip\//.test(a)) skip = a.slice(5); req("POST", "/" + a, function (st, err) { if (st) { last = st; lastErr = null; } draw(); }); }
+
+// navstate.lua comes from the server: the same file the e-reader runs.
+fetch("/assets/navstate.lua").then(function (r) { return r.text(); }).then(function (src) {
+  window.velin = new VelinModel.Model(src);
+  setInterval(poll, 2000); poll();
+}).catch(function (e) { app.innerHTML = '<div class="msg"><h1>Not loaded</h1><p>' + esc(e.message) + '</p></div>'; });
+</script></body></html>

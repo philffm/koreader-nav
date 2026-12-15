@@ -32,6 +32,8 @@ final class StateServer {
         long seq();
         /** The e-paper web page (static: no ride data in it), or null. */
         byte[] page();
+        /** A static file of the web page (script, Lua source, icon) by name, or null. No ride data in any of them. */
+        byte[] asset(String name);
         /** The current turn arrow from another navigation app, as PNG, or null. */
         byte[] turnPng();
         /** Runs a command like "media/toggle"; returns the new state, or null if unknown or failed. */
@@ -126,6 +128,11 @@ final class StateServer {
             byte[] page;
             if ("GET".equals(parts[0]) && ("/".equals(path) || "/epaper".equals(path)) && (page = source.page()) != null) {
                 respond(out, "200 OK", "text/html; charset=utf-8", page);
+            } else if ("GET".equals(parts[0]) && path.startsWith("/assets/") && path.substring(8).matches("[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\\.[a-z0-9]+")
+                    && (page = source.asset(path.substring(8))) != null) {
+                String name = path.substring(path.lastIndexOf('.') + 1);
+                respond(out, "200 OK", name.equals("js") ? "text/javascript; charset=utf-8" : name.equals("svg") ? "image/svg+xml"
+                        : "text/plain; charset=utf-8", page);
             } else if (!paired(c.getInetAddress(), code)) {
                 respond(out, "401 Unauthorized", "text/plain; charset=utf-8", "Pairing code needed\n");
             } else if ("GET".equals(parts[0]) && "/state".equals(path)) {
