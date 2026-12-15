@@ -86,13 +86,26 @@ else
   if not ok or type(state) ~= "table" then state = nil end
   s_state = state
   local age, skip = tonumber(arg[3] or ""), arg[4]
-  local ctx = { now = os.time(), pending_skip = skip ~= "" and skip or nil }
+  local ui, ask = arg[5] or "", arg[6] or ""
+  local ctx = { now = os.time(), pending_skip = skip ~= "" and skip or nil, places_open = ui == "places", apps_open = ui == "apps",
+    place_ask = ask ~= "" and ask or nil }
   model = NavState.model(state, not state and "Velin sent data this can't read" or nil, ctx)
   if age and age >= NavState.STALE_AFTER and model.mode == "nav" then model = NavState.stale(model, age, ctx) end
 end
 
 put("mode", model.mode)
 if model.sos_button then put("sosbtn", "1") end
+if model.places_button then put("pin", "1") end
+if model.apps_button then put("appsbtn", "1") end
+if model.panel then   -- the list behind the pin: kinds nearby, nearest first
+  put("panel", "1")
+  if model.panel.empty then put("pempty", model.panel.empty) end
+  for i, r in ipairs(model.panel.rows or {}) do if i <= 6 then put("prow", r.id or "", r.name, r.dist) end end
+end
+if model.apps then
+  put("apps", "1")
+  for i, a in ipairs(model.apps) do if i <= 6 then put("arow", a.id, a.name) end end
+end
 if model.mode == "sos" then   -- the emergency screens: phase, seconds left, who, may it dial, the number, when sent
   put("sos", model.phase, model.left or "", model.to, model.dial and "1" or "0", model.number, model.sent or "")
 end

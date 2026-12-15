@@ -43,7 +43,11 @@ this repository alone. The finished app is `Ride.prc`, one of the apps in kindle
   one tap, then the countdown (CANCEL big, Send now small), then "Alert sent" with Call 112 and Stop sharing (asks
   once), or "Alert not sent" with Try again. The phone does the sending; the Kindle only shows and asks. The map
   gives the bar 46 points, so it is 402 x 186. Labels instead of the icons of the sketch for now. Not run on a device.
-- Not in yet: the places list (pin) and the app screen in the bar, the settings pages (Setup stays), finding the phone.
+- **Places and Apps in the bar**: Places lists what is nearby, nearest first; tapping one asks "Ride there?" and then
+  starts the route. Apps (when stopped, and switched on in Velin) lists the phone's app tiles. Which list is open is
+  kept by `ride.sh` (30 s, then it closes), as the KOReader plugin does with its timers; the helper sends the phone
+  `places` when the list opens. Not run on a device.
+- Not in yet: the settings pages (Setup stays), finding the phone, the bar's icons (labels for now).
 - Settings (phone address, pairing code) are read from KOReader's if it is installed on the same Kindle, or
   typed in the app under Setup.
 

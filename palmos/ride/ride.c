@@ -12,7 +12,8 @@
 
 enum { B_PLAY = 1, B_PREV, B_NEXT, B_VOLDOWN, B_VOLUP, B_ANSWER, B_DECLINE, B_REPLY, B_DISMISS, B_YES, B_NO,
   B_SETUP, B_STRAVA, B_BIKE, B_OWN, B_SHARED, B_REMEMBER, B_DONE, B_SOS, B_VOICE, B_GEAR, B_SOSCANCEL, B_SOSNOW,
-  B_SOSSTOP, B_STOPYES, B_STOPNO, B_SOSDIAL, B_SOSRETRY, B_SOSCLOSE, B_PLACE = 100, B_TYPE = 200, B_GO = 300 };
+  B_SOSSTOP, B_STOPYES, B_STOPNO, B_SOSDIAL, B_SOSRETRY, B_SOSCLOSE, B_PIN, B_APPS, B_PBACK, B_PLACE = 100, B_TYPE = 200,
+  B_GO = 300, B_PROW = 400, B_AROW = 420 };
 
 static UInt16 vol;
 static char raw[MAXL], shown[MAXL], buf[MAXL];
@@ -40,6 +41,11 @@ static Boolean hasBike, hasPick, pickOpen;
 // The emergency alert: its screens, and the SOS button in the bar when contacts are set up
 static const char *sosPhase, *sosLeft, *sosTo, *sosNum, *sosSent;
 static Boolean hasSos, sosDial, hasSosBtn, stopAsk;
+// The pin's list and the app tiles, as the phone sends them
+#define MAXROW 6
+static const char *prow[MAXROW][3], *arow[MAXROW][2], *pempty;
+static UInt16 nprow, narow;
+static Boolean hasPin, hasAppsBtn, hasPanel, hasApps;
 #define BAR 46   // the bar under the clock: SOS, voice, setup
 
 static UInt32 readFile(const char *path, char *to, UInt32 max) {
@@ -72,6 +78,7 @@ static void parse(void) {
   nhead = ndetail = ninstr = ncell = nplace = nnote = 0;
   hasMedia = hasCall = hasMsg = hasConfirm = false;
   nrt = nst = 0; hasTurn = false; youX = 201; youY = 234;
+  hasPin = hasAppsBtn = hasPanel = hasApps = false; nprow = narow = 0; pempty = "";
   hasSos = hasSosBtn = false; sosPhase = sosLeft = sosTo = sosNum = sosSent = ""; sosDial = false;
   hasBike = hasPick = false; nbapp = nbnear = nptype = 0; bikeChip = bikeNote = "";
   if (noHelper) {   // Shelf brings only this app; ride.sh comes with the system update
@@ -112,6 +119,13 @@ static void parse(void) {
     else if (!StrCompare(k, "pick")) { UInt16 i; for (i = 0; i < 4; i++) pick[i] = field(&line); hasPick = true; }
     else if (!StrCompare(k, "ptype") && nptype < 6) { UInt16 i; for (i = 0; i < 3; i++) ptype[nptype][i] = field(&line); nptype++; }
     else if (!StrCompare(k, "sosbtn")) hasSosBtn = true;
+    else if (!StrCompare(k, "pin")) hasPin = true;
+    else if (!StrCompare(k, "appsbtn")) hasAppsBtn = true;
+    else if (!StrCompare(k, "panel")) hasPanel = true;
+    else if (!StrCompare(k, "apps")) hasApps = true;
+    else if (!StrCompare(k, "pempty")) pempty = field(&line);
+    else if (!StrCompare(k, "prow") && nprow < MAXROW) { prow[nprow][0] = field(&line); prow[nprow][1] = field(&line); prow[nprow][2] = field(&line); nprow++; }
+    else if (!StrCompare(k, "arow") && narow < MAXROW) { arow[narow][0] = field(&line); arow[narow][1] = field(&line); narow++; }
     else if (!StrCompare(k, "sos")) { sosPhase = field(&line); sosLeft = field(&line); sosTo = field(&line); sosDial = field(&line)[0] == '1'; sosNum = field(&line); sosSent = field(&line); hasSos = true; }
     else if (!StrCompare(k, "confirm")) { UInt16 i; for (i = 0; i < 4; i++) confirm[i] = field(&line); hasConfirm = true; }
   }
@@ -308,13 +322,15 @@ static void drawSos(void) {
 }
 // the bar under the clock: SOS first (only with contacts set up), voice, setup (not while riding)
 static void drawBar(void) {
-  Coord x = 8, w, y = KTITLE + 4;
-  UInt16 n = 1 + (!StrCompare(mode_, "nav") ? 0 : 1);   // voice, and setup when stopped
-  Coord sw = hasSosBtn ? 84 : 0;
+  Coord x = 8, w, y = KTITLE + 4, sw = hasSosBtn ? 84 : 0;
+  Boolean riding = !StrCompare(mode_, "nav");
+  UInt16 n = 1 + (hasPin ? 1 : 0) + (!riding && hasAppsBtn ? 1 : 0) + (!riding ? 1 : 0);   // voice, and what can wait for a stop
   w = (W - 16 - sw - (hasSosBtn ? 8 : 0) - (n - 1) * 8) / n;
   if (hasSosBtn) { button(B_SOS, "SOS", x, y, sw, 36, true); x += sw + 8; }
+  if (hasPin) { button(B_PIN, "Places", x, y, w, 36, hasPanel); x += w + 8; }
   button(B_VOICE, "Voice", x, y, w, 36, false); x += w + 8;
-  if (n > 1) button(B_GEAR, "Setup", x, y, w, 36, false);
+  if (!riding && hasAppsBtn) { button(B_APPS, "Apps", x, y, w, 36, hasApps); x += w + 8; }
+  if (!riding) button(B_GEAR, "Setup", x, y, w, 36, false);
   kFill(0, KTITLE + BAR - 4, W, 3, true);
 }
 
@@ -345,6 +361,22 @@ static void draw(void) {
     wrapC(confirm[2], 130, largeBoldFont);
     button(B_YES, "Ride there", 40, 200, W - 80, 56, true);
     button(B_NO, confirm[3], 40, 270, W - 80, 44, false);
+    WinScreenUnlock();
+    return;
+  }
+  if (hasPanel || hasApps) {   // the pin's list or the app tiles take the screen, the bar stays
+    y = KTITLE + BAR + 6;
+    wrapC(hasPanel ? "Nearby" : "Apps", y, largeBoldFont);
+    y += 32;
+    if (hasPanel && !nprow) { wrapC(pempty, y + 10, stdFont); }
+    for (i = 0; hasPanel && i < nprow; i++, y += 46) {
+      char r[80];
+      StrPrintF(r, "%s  %s", prow[i][1], prow[i][2]);
+      if (prow[i][0][0]) button(B_PROW + i, r, 30, y, W - 60, 40, false); else wrapC(r, y + 10, stdFont);
+    }
+    for (i = 0; hasApps && i < narow; i++, y += 46) button(B_AROW + i, arow[i][1], 30, y, W - 60, 40, false);
+    button(B_PBACK, "Back to the ride", 30, H - 58, W - 60, 44, true);
+    drawBar();
     WinScreenUnlock();
     return;
   }
@@ -525,7 +557,9 @@ static void tap(Coord x, Coord y) {
   KButton *k = kHit(x, y);
   char s[64];
   if (!k) return;
-  if (k->id >= B_GO) {
+  if (k->id >= B_AROW) { if (k->id - B_AROW < narow) { StrPrintF(s, "app/%s", arow[k->id - B_AROW][0]); request(s); } }
+  else if (k->id >= B_PROW) { if (k->id - B_PROW < nprow) { StrPrintF(s, "ui/ask/%s", prow[k->id - B_PROW][0]); request(s); } }
+  else if (k->id >= B_GO) {
     UInt16 n = k->id - B_GO, st = n / MAXAPP, ap = n % MAXAPP;
     if (st < nbnear && ap < nbapp) { StrPrintF(s, "bike/go/%s/%s", bnear[st][0], bapp[ap][0]); request(s); }
   } else if (k->id >= B_TYPE) {
@@ -543,6 +577,9 @@ static void tap(Coord x, Coord y) {
   else if (k->id == B_STRAVA) request("strava");
   else if (k->id == B_SOS) request("sos/start");
   else if (k->id == B_VOICE) request("assistant");
+  else if (k->id == B_PIN) request("ui/places");
+  else if (k->id == B_APPS) request("ui/apps");
+  else if (k->id == B_PBACK) request(hasPanel ? "ui/places" : "ui/apps");
   else if (k->id == B_GEAR) { setup(); refresh(true); }
   else if (k->id == B_SOSCANCEL) request("sos/cancel");
   else if (k->id == B_SOSNOW) request("sos/now");

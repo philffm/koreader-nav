@@ -19,7 +19,7 @@ publish() {  # publish the model in $T/model if it says something new
   cmp -s $T/model "$D/model" || { cp $T/model "$D/model.new" && mv "$D/model.new" "$D/model"; }
 }
 rm -f "$D/active" "$D/request" "$D/model"; restore
-host= code= seq= last=0 skip= was=
+host= code= seq= last=0 skip= was= ui= uiuntil=0 ask= askuntil=0   # ui: the list that is open (places, apps), ask: a place being asked about
 while :; do
   if [ ! -f "$D/active" ]; then
     [ -n "$was" ] && { restore; was=; rm -f "$D/model" $T/state; seq=; }
@@ -32,12 +32,19 @@ while :; do
   [ -n "$host" ] || host=$(ko host)
   [ -n "$host" ] || host=$(lua ./ride.lua gateway < /proc/net/route 2>/dev/null)
   case $host in *[!A-Za-z0-9.:-]*) host=;; *:*) ;; ?*) host=$host:8765;; esac
+  now=$(date +%s)
+  [ -n "$ui" ] && [ "$now" -ge "$uiuntil" ] && ui=
+  [ -n "$ask" ] && [ "$now" -ge "$askuntil" ] && ask=
   if [ -s "$D/request" ]; then
     mv "$D/request" $T/request
     while read -r cmd; do
       case $cmd in
         ''|*[!A-Za-z0-9/_.-]*) ;;
-        skip/*) skip=${cmd#skip/}; seq= ;;
+        skip/*) skip=${cmd#skip/}; ask=; seq= ;;
+        ui/places) if [ "$ui" = places ]; then ui=; else ui=places; uiuntil=$((now + 30)); [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/places"; fi; seq= ;;
+        ui/apps) if [ "$ui" = apps ]; then ui=; else ui=apps; uiuntil=$((now + 30)); fi; seq= ;;
+        ui/ask/*) ask=${cmd#ui/ask/}; askuntil=$((now + 20)); ui=; seq= ;;
+        place/*|app/*) ask=; ui=; [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/$cmd"; seq= ;;
         *) [ -n "$host" ] && curl -s -m 3 -o /dev/null -X POST -H "X-RideLink-Code: $code" "http://$host/$cmd"; seq= ;;
       esac
     done < $T/request
@@ -51,12 +58,12 @@ while :; do
       cp $T/new $T/state
       seq=$(sed -n 's/.*"seq": *\([0-9]*\).*/\1/p' $T/new | head -n 1)
     fi
-    lua ./ride.lua model $T/state 0 "$skip" > $T/model 2>>./ride.log && publish
+    lua ./ride.lua model $T/state 0 "$skip" "$ui" "$ask" > $T/model 2>>./ride.log && publish
   else
     seq=
     if [ "$status" = 401 ]; then lua ./ride.lua error "Set the pairing code shown in Velin: Setup." > $T/model && publish
     elif [ -s $T/state ] && [ $((now - last)) -lt 600 ]; then
-      [ $((now - last)) -ge 20 ] && lua ./ride.lua model $T/state $((now - last)) "$skip" > $T/model && publish
+      [ $((now - last)) -ge 20 ] && lua ./ride.lua model $T/state $((now - last)) "$skip" "$ui" "$ask" > $T/model && publish
     elif [ -z "$host" ]; then lua ./ride.lua error "Join the phone's hotspot." > $T/model && publish
     else lua ./ride.lua error "Can't reach Velin. Is it on, and the Kindle on its hotspot?" > $T/model && publish
     fi
