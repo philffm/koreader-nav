@@ -317,28 +317,39 @@ final class Ride {
 
     /** The streets around, in the same metres right/ahead as the route: main streets first, thinned out. */
     private JSONArray streets(Frame f) throws JSONException {
+        // Every way near enough, with its distance from the rider; the nearest are kept when the caps bite,
+        // so the map is full on all sides and not cut off where the download happened to stop.
+        class Cand { boolean major; double dist; JSONArray line; }
+        java.util.ArrayList<Cand> all = new java.util.ArrayList<>();
+        for (Streets.Way w : Streets.ways()) {
+            JSONArray line = new JSONArray();
+            double lastX = 1e9, lastY = 1e9, best = 1e9;
+            int n = w.pts.length / 2;
+            boolean near = false;
+            for (int i = 0; i < n; i++) {
+                JSONArray p = f.point(w.pts[2 * i], w.pts[2 * i + 1]);
+                double x = p.getDouble(0), y = p.getDouble(1);
+                if (Math.abs(x) > 2 * MAP_M || Math.abs(y) > 2 * MAP_M) continue;
+                if (Math.abs(x) < MAP_M && Math.abs(y) < MAP_M) near = true;
+                best = Math.min(best, Math.hypot(x, y));
+                if (i != n - 1 && Math.hypot(x - lastX, y - lastY) < MAP_GAP_M) continue;
+                line.put(p);
+                lastX = x;
+                lastY = y;
+            }
+            if (!near || line.length() < 2) continue;
+            Cand c = new Cand();
+            c.major = w.major; c.dist = best; c.line = line;
+            all.add(c);
+        }
+        java.util.Collections.sort(all, (a, b) -> Double.compare(a.dist, b.dist));
         JSONArray out = new JSONArray();
         int points = 0, count = 0;
         for (int pass = 0; pass < 2; pass++) {
-            for (Streets.Way w : Streets.ways()) {
-                if (w.major != (pass == 0) || count >= MAP_WAYS || points >= MAP_POINTS) continue;
-                JSONArray line = new JSONArray();
-                double lastX = 1e9, lastY = 1e9;
-                int n = w.pts.length / 2;
-                boolean near = false;
-                for (int i = 0; i < n; i++) {
-                    JSONArray p = f.point(w.pts[2 * i], w.pts[2 * i + 1]);
-                    double x = p.getDouble(0), y = p.getDouble(1);
-                    if (Math.abs(x) > 2 * MAP_M || Math.abs(y) > 2 * MAP_M) continue;
-                    if (Math.abs(x) < MAP_M && Math.abs(y) < MAP_M) near = true;
-                    if (i != n - 1 && Math.hypot(x - lastX, y - lastY) < MAP_GAP_M) continue;
-                    line.put(p);
-                    lastX = x;
-                    lastY = y;
-                }
-                if (!near || line.length() < 2) continue;
-                out.put(new JSONObject().put("major", w.major).put("p", line));
-                points += line.length();
+            for (Cand c : all) {
+                if (c.major != (pass == 0) || count >= MAP_WAYS || points >= MAP_POINTS) continue;
+                out.put(new JSONObject().put("major", c.major).put("p", c.line));
+                points += c.line.length();
                 count++;
             }
         }
