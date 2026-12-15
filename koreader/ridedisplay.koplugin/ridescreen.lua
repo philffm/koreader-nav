@@ -2296,7 +2296,9 @@ function RideScreen:build(model)
     end
 
     -- Without music controls the bottom row is gone and the directions get the room.
-    local row_h = model.hide_media and 0 or self.row_h + line
+    -- No music bar when there is no media at all (no phone, nothing playing) or it is switched off.
+    local no_bar = model.hide_media or not model.media
+    local row_h = no_bar and 0 or self.row_h + line
 
     local msg_h = 0
     local msg_widget
@@ -2343,7 +2345,7 @@ function RideScreen:build(model)
         table.insert(stack, hline(w, line))
         table.insert(stack, msg_widget)
     end
-    if not model.hide_media then
+    if not no_bar then
         table.insert(stack, VerticalSpan:new{ width = line })
         table.insert(stack, self:buildControls(model.media, model.drawer ~= nil))
     end
