@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="velin_primary">#006a60</color>
+    <color name="velin_card">#e9efed</color>
+    <color name="velin_hero">#9ef2e4</color>
+    <color name="velin_variant">#3f4946</color>
+    <color name="velin_row">#ffffff</color>
+    <color name="velin_error">#b3261e</color>
+</resources>

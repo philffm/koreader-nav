@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Velin" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#82d5c8</item>
+        <item name="colorOnPrimary">#003732</item>
+        <item name="colorPrimaryContainer">#005048</item>
+        <item name="colorOnPrimaryContainer">#9ef2e4</item>
+        <item name="colorSecondaryContainer">#005048</item>
+        <item name="colorOnSecondaryContainer">#9ef2e4</item>
+        <item name="android:colorBackground">#0e1513</item>
+        <item name="colorSurface">#0e1513</item>
+        <item name="colorSurfaceContainer">#1a211f</item>
+        <item name="colorSurfaceContainerHighest">#2f3634</item>
+        <item name="colorOnSurface">#dde4e1</item>
+        <item name="colorOnSurfaceVariant">#bfc9c5</item>
+        <item name="colorOutline">#899390</item>
+        <item name="android:statusBarColor">#0e1513</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

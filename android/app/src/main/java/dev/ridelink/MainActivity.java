@@ -56,7 +56,8 @@ import java.util.function.Consumer;
 /** Four tabs: Ride (connection and setup), Display (what the e-reader shows), Places, Backup. */
 public class MainActivity extends AppCompatActivity {
     private static final int REQ_ACCESS = 1, REQ_EXPORT = 10, REQ_IMPORT = 11, REQ_SMS = 4, REQ_CONTACT = 12;
-    private static final int PRIMARY = 0xff006a60, CARD = 0xffe9efed, HERO = 0xff9ef2e4, VARIANT = 0xff3f4946;
+    // Colours follow the light or dark theme (res/values/colors.xml, res/values-night/colors.xml).
+    private int PRIMARY, CARD, HERO, VARIANT, ROW, ERROR;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private FrameLayout content;
@@ -78,6 +79,12 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        PRIMARY = getColor(R.color.velin_primary);
+        CARD = getColor(R.color.velin_card);
+        HERO = getColor(R.color.velin_hero);
+        VARIANT = getColor(R.color.velin_variant);
+        ROW = getColor(R.color.velin_row);
+        ERROR = getColor(R.color.velin_error);
         if (saved != null) {
             tab = saved.getInt("tab");
             exportPlaces = saved.getBoolean("exportPlaces");
@@ -221,7 +228,7 @@ public class MainActivity extends AppCompatActivity {
         t.setText(ok ? "✓" : "!");
         t.setTextSize(20);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(ok ? PRIMARY : 0xffb3261e);
+        t.setTextColor(ok ? PRIMARY : ERROR);
         return t;
     }
 
@@ -627,7 +634,7 @@ public class MainActivity extends AppCompatActivity {
                 Prefs.setSosContacts(this, now);
                 show(tab);
             });
-            list.addView(row(contacts.get(i)[0], contacts.get(i)[1], null, remove, 0xffffffff));
+            list.addView(row(contacts.get(i)[0], contacts.get(i)[1], null, remove, ROW));
         }
         MaterialButton add = outlined("Add a contact");
         add.setOnClickListener(v -> startActivityForResult(
