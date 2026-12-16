@@ -17,6 +17,7 @@ enum { B_PLAY = 1, B_PREV, B_NEXT, B_VOLDOWN, B_VOLUP, B_ANSWER, B_DECLINE, B_RE
 
 static UInt16 vol;
 static char raw[MAXL], shown[MAXL], buf[MAXL];
+static char use[MAXL];
 static UInt32 started;
 static Boolean noHelper;              // nothing wrote a model: the system is older than 0.40
 // the model, pointing into buf
@@ -111,7 +112,7 @@ static void parse(void) {
     detail[ndetail++] = "System > Software, then start";
     detail[ndetail++] = "Palm OS again.";
   }
-  MemMove(buf, raw, MAXL);
+  MemMove(buf, use, MAXL);
   for (p = buf; *p; p = e) {
     char *line = p;
     const char *k;
@@ -702,28 +703,33 @@ static void draw(void) {
   endDraw();
 }
 
-// e-ink: draw only when something worth a refresh changed. The numbers that tick along (the distance, the progress,
-// the kilometres left, the dot and the lines of the map) make a small refresh each time, every two seconds while you
-// ride: they are drawn when they have moved a step (the distance by 50, 20 or 10 m, the progress by 5 %) and at most
-// every 3 seconds. Anything else (a new turn, a message, another screen, the clock's minute) is drawn at once.
-static char nrm[MAXL], calm[MAXL], shownNrm[MAXL], shownCalm[MAXL];
-static UInt32 drawnAt;
-static Boolean ticking(const char *l) {
-  static const char *const k[] = { "dist|", "progress|", "cell|", "you|", "turn|", "rt|", "st|", "mark|", "climb|", "prof|", "dk|", "pl|", "dbest|" };
+// e-ink: draw only when something worth a refresh changed. Three kinds of lines:
+//  - the rest (turn, street, buttons, messages ...): drawn at once;
+//  - the numbers that tick along (the distance, the progress, the cells): drawn when they moved a step (the distance
+//    by 50, 20 or 10 m, the progress by 5 %) and at most every 5 seconds;
+//  - the map (the dot, the route, the streets, the profile): it slides with every position, and it is the biggest part
+//    of the screen, so it is redrawn at most every 12 seconds; between, the numbers are drawn over the map as it was.
+#define NUMS_EVERY 5
+#define MAP_EVERY 12
+static char nrm[MAXL], calm[MAXL], geom[MAXL], shownNrm[MAXL], shownCalm[MAXL], shownGeom[MAXL];
+static UInt32 drawnAt, geomAt;
+static Boolean startsWith(const char *l, const char *const *k, UInt16 n) {
   UInt16 i;
-  for (i = 0; i < sizeof(k) / sizeof(k[0]); i++) { const char *a = l, *b = k[i]; while (*b && *a == *b) { a++; b++; } if (!*b) return true; }
+  for (i = 0; i < n; i++) { const char *a = l, *b = k[i]; while (*b && *a == *b) { a++; b++; } if (!*b) return true; }
   return false;
 }
-static void normalize(void) {   // nrm: all lines, the distance and progress in steps; calm: only the lines that do not tick
-  char *o = nrm, *c = calm;
+static const char *const mapKeys[] = { "you|", "turn|", "rt|", "st|", "mark|", "climb|", "prof|", "dk|", "pl|", "dbest|" };
+static const char *const numKeys[] = { "dist|", "progress|", "cell|" };
+static void normalize(void) {   // nrm: the numbers (in steps) and the rest; calm: only the rest; geom: the map lines
+  char *o = nrm, *c = calm, *g = geom;
   const char *p = raw;
   while (*p) {
     const char *e = p;
     UInt16 n;
-    Boolean tick = ticking(p);
     while (*e && *e != '\n') e++;
     if (*e) e++;
     n = e - p;
+    if (startsWith(p, mapKeys, sizeof(mapKeys) / sizeof(mapKeys[0]))) { MemMove(g, p, n); g += n; p = e; continue; }
     if (!StrNCompare(p, "dist|", 5) && n < 40) {   // dist|350|m
       char *q; Int32 v = StrAToI(p + 5);
       for (q = (char *)p + 5; q < e && *q != '|'; q++) ;
@@ -731,31 +737,45 @@ static void normalize(void) {   // nrm: all lines, the distance and progress in 
     }
     if (!StrNCompare(p, "progress|", 9) && n < 24) { StrPrintF(o, "progress|%ld\n", StrAToI(p + 9) / 5 * 5); o += StrLen(o); p = e; continue; }
     MemMove(o, p, n); o += n;
-    if (!tick) { MemMove(c, p, n); c += n; }
+    if (!startsWith(p, numKeys, sizeof(numKeys) / sizeof(numKeys[0]))) { MemMove(c, p, n); c += n; }
     p = e;
   }
-  *o = 0; *c = 0;
+  *o = 0; *c = 0; *g = 0;
 }
 static void refresh(Boolean always) {
   static UInt32 minute;
-  UInt32 m = TimGetSeconds() / 60;
-  Boolean none;
+  UInt32 m = TimGetSeconds() / 60, now = TimGetSeconds();
+  Boolean none, freshGeom = true;
   readFile(BASE "/model", raw, MAXL);
-  none = !raw[0] && TimGetSeconds() - started > 15;
+  none = !raw[0] && now - started > 15;
   normalize();
   if (!always && m == minute && none == noHelper) {
     if (!StrCompare(raw, shown)) return;
-    if (!StrCompare(calm, shownCalm)) {   // only the numbers that tick moved
-      if (!StrCompare(nrm, shownNrm)) return;   // not a whole step
-      if (TimGetSeconds() - drawnAt < 3) return;   // and not just now
+    if (!StrCompare(calm, shownCalm)) {   // only the numbers and the map moved
+      Boolean numsMoved = StrCompare(nrm, shownNrm) != 0, mapMoved = StrCompare(geom, shownGeom) != 0;
+      Boolean numsDue = numsMoved && now - drawnAt >= NUMS_EVERY, mapDue = mapMoved && now - geomAt >= MAP_EVERY && now - drawnAt >= NUMS_EVERY;
+      if (!numsDue && !mapDue) return;
+      freshGeom = mapDue;
     }
   }
   noHelper = none;
   minute = m;
-  drawnAt = TimGetSeconds();
+  drawnAt = now;
   MemMove(shown, raw, MAXL);
   MemMove(shownNrm, nrm, MAXL);
   MemMove(shownCalm, calm, MAXL);
+  if (freshGeom) { MemMove(shownGeom, geom, MAXL); geomAt = now; }
+  // what is drawn: the lines of the model, with the map lines as they were drawn last unless the map is due
+  { char *o = use; const char *p = raw;
+    while (*p) {
+      const char *e = p;
+      while (*e && *e != '\n') e++;
+      if (*e) e++;
+      if (!startsWith(p, mapKeys, sizeof(mapKeys) / sizeof(mapKeys[0]))) { MemMove(o, p, e - p); o += e - p; }
+      p = e;
+    }
+    { UInt16 n = StrLen(shownGeom); MemMove(o, shownGeom, n); o += n; }
+    *o = 0; }
   parse();
   draw();
 }
@@ -874,7 +894,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   UInt32 it = vfsIteratorStart;
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
-  raw[0] = shown[0] = shownNrm[0] = shownCalm[0] = 0;
+  raw[0] = shown[0] = shownNrm[0] = shownCalm[0] = shownGeom[0] = 0;
   started = TimGetSeconds();
   noHelper = false;
   VFSFileDelete(vol, BASE "/request");
