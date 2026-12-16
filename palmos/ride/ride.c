@@ -702,17 +702,60 @@ static void draw(void) {
   endDraw();
 }
 
-// e-ink: draw only when the lines, or the clock's minute, changed
+// e-ink: draw only when something worth a refresh changed. The numbers that tick along (the distance, the progress,
+// the kilometres left, the dot and the lines of the map) make a small refresh each time, every two seconds while you
+// ride: they are drawn when they have moved a step (the distance by 50, 20 or 10 m, the progress by 5 %) and at most
+// every 3 seconds. Anything else (a new turn, a message, another screen, the clock's minute) is drawn at once.
+static char nrm[MAXL], calm[MAXL], shownNrm[MAXL], shownCalm[MAXL];
+static UInt32 drawnAt;
+static Boolean ticking(const char *l) {
+  static const char *const k[] = { "dist|", "progress|", "cell|", "you|", "turn|", "rt|", "st|", "mark|", "climb|", "prof|", "dk|", "pl|", "dbest|" };
+  UInt16 i;
+  for (i = 0; i < sizeof(k) / sizeof(k[0]); i++) { const char *a = l, *b = k[i]; while (*b && *a == *b) { a++; b++; } if (!*b) return true; }
+  return false;
+}
+static void normalize(void) {   // nrm: all lines, the distance and progress in steps; calm: only the lines that do not tick
+  char *o = nrm, *c = calm;
+  const char *p = raw;
+  while (*p) {
+    const char *e = p;
+    UInt16 n;
+    Boolean tick = ticking(p);
+    while (*e && *e != '\n') e++;
+    if (*e) e++;
+    n = e - p;
+    if (!StrNCompare(p, "dist|", 5) && n < 40) {   // dist|350|m
+      char *q; Int32 v = StrAToI(p + 5);
+      for (q = (char *)p + 5; q < e && *q != '|'; q++) ;
+      if (q < e && !StrNCompare(q + 1, "m\n", 2)) { Int32 st = v >= 300 ? 50 : v >= 100 ? 20 : 10; StrPrintF(o, "dist|%ld|m\n", (v + st / 2) / st * st); o += StrLen(o); p = e; continue; }
+    }
+    if (!StrNCompare(p, "progress|", 9) && n < 24) { StrPrintF(o, "progress|%ld\n", StrAToI(p + 9) / 5 * 5); o += StrLen(o); p = e; continue; }
+    MemMove(o, p, n); o += n;
+    if (!tick) { MemMove(c, p, n); c += n; }
+    p = e;
+  }
+  *o = 0; *c = 0;
+}
 static void refresh(Boolean always) {
   static UInt32 minute;
   UInt32 m = TimGetSeconds() / 60;
   Boolean none;
   readFile(BASE "/model", raw, MAXL);
   none = !raw[0] && TimGetSeconds() - started > 15;
-  if (!always && m == minute && none == noHelper && !StrCompare(raw, shown)) return;
+  normalize();
+  if (!always && m == minute && none == noHelper) {
+    if (!StrCompare(raw, shown)) return;
+    if (!StrCompare(calm, shownCalm)) {   // only the numbers that tick moved
+      if (!StrCompare(nrm, shownNrm)) return;   // not a whole step
+      if (TimGetSeconds() - drawnAt < 3) return;   // and not just now
+    }
+  }
   noHelper = none;
   minute = m;
+  drawnAt = TimGetSeconds();
   MemMove(shown, raw, MAXL);
+  MemMove(shownNrm, nrm, MAXL);
+  MemMove(shownCalm, calm, MAXL);
   parse();
   draw();
 }
@@ -831,7 +874,7 @@ UInt32 PilotMain(UInt16 cmd, MemPtr cmdPBP, UInt16 launchFlags) {
   UInt32 it = vfsIteratorStart;
   if (cmd != sysAppLaunchCmdNormalLaunch) return 0;
   if (VFSVolumeEnumerate(&vol, &it) != errNone) return 0;
-  raw[0] = shown[0] = 0;
+  raw[0] = shown[0] = shownNrm[0] = shownCalm[0] = 0;
   started = TimGetSeconds();
   noHelper = false;
   VFSFileDelete(vol, BASE "/request");
