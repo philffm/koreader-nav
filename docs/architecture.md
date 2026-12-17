@@ -24,3 +24,5 @@ phone app (Android)  ──  state JSON over HTTP  ──►  navstate.lua  ─�
 3. List the new field in `protocol/model_support.lua`; CI will not pass until you do.
 4. Draw it in each renderer that should show it, and set that renderer's entry to `true`.
 5. A feature that only one display needs (for example the Palm street map) is allowed. Say so in `note`.
+
+New devices and how they plug in (browser, script host, native firmware): [targets.md](targets.md).

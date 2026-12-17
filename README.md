@@ -32,6 +32,7 @@ It has two parts:
 
 The turn-by-turn logic is written once, in `navstate.lua`; the Palm OS variant and the phone's own ride view run it unchanged.
 How the pieces fit and how features stay together: [docs/architecture.md](docs/architecture.md).
+More devices (any browser, ESP32 e-readers such as the Xteink X4 Pro) and how a new one is added: [docs/targets.md](docs/targets.md).
 
 ## Screens
 
