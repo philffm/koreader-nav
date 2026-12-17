@@ -3,32 +3,30 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Velin</title>
 <style>
+@font-face{font-family:"Noto Sans";font-weight:400;src:url(/assets/fonts/NotoSans-Regular.ttf) format("truetype")}
+@font-face{font-family:"Noto Sans";font-weight:700;src:url(/assets/fonts/NotoSans-Bold.ttf) format("truetype")}
+:root{--font:"Noto Sans","Noto Sans Display",Verdana,"DejaVu Sans",sans-serif;--vh:100vh}
+@supports (height:100dvh){:root{--vh:100dvh}}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:#fff;color:#000;font-family:"Atkinson Hyperlegible",Verdana,"DejaVu Sans",sans-serif}
-#app{height:100%;width:100%;display:flex;flex-direction:column;overflow:hidden}
-#app>*{min-width:0}
-.bar{display:flex;align-items:center;min-height:44px;border-bottom:3px solid #000;font-size:15px;font-weight:700;padding:0 14px;gap:14px}
-.bar .grow{flex:1}
-.bar .low{font-weight:400}
+html,body{margin:0;height:100%;overflow:hidden;background:#fff;color:#000;font-family:var(--font);display:flex;align-items:center;justify-content:center}
+/* One fixed stage with the Kindle's proportions (1072 x 1448), as large as fits, white around it. --u is 1/100 of its short
+   side and --p one Kindle pixel: sizes in ride.js are Kindle pixels, so the picture is the same on every screen. */
+#stage{--u:calc(min(100vw,var(--vh)*1072/1448)/100);--p:calc(var(--u)*100/1072);position:relative;flex:none;overflow:hidden;background:#fff;
+  width:calc(var(--p)*1072);height:calc(var(--p)*1448);font-size:calc(var(--u)*3.5)}
+#stage.land{--u:calc(min(100vw,var(--vh)*1448/1072)*1072/1448/100);width:calc(var(--p)*1448);height:calc(var(--p)*1072)}
+#stage.dark{filter:invert(1)}
+.a{position:absolute}
+.ctr{display:flex;align-items:center;justify-content:center}
+.t{display:block;line-height:1.362;white-space:nowrap}.t.tb{line-height:1.3;padding:.031em 0}.t.wrap{white-space:normal}
+.i{display:block;flex:none}
+.inv .i{filter:invert(1)}
+.legacy{position:absolute;left:0;transform-origin:0 0;transform:scale(var(--k,1));overflow:auto;display:flex;flex-direction:column;background:#fff}
+.legacy>*{min-width:0}
+
 button{font:inherit;font-weight:700;color:#000;background:#fff;border:3px solid #000;border-radius:14px;padding:10px 16px;font-size:18px}
 button.fill{background:#000;color:#fff}
 button.on{background:#000;color:#fff}
-.bar button{border:0;padding:8px 6px;font-size:15px}
-.stale{background:#000;color:#fff;text-align:center;font-weight:700;padding:8px;font-size:18px}
-.card{margin:12px 14px;background:#000;color:#fff;border-radius:22px;padding:16px 20px;display:flex;gap:16px;align-items:center}
-.card img{flex:none;width:84px;height:84px;filter:invert(1)}
-.dist{font-size:60px;font-weight:700;line-height:1}
-.dist small{font-size:26px}
-.street{font-size:22px;font-weight:700;margin-top:4px;white-space:pre-line}
-.banner{margin:0 14px 8px;background:#000;color:#fff;text-align:center;font-weight:700;padding:5px;border-radius:10px}
-.map{flex:1;margin:0 14px;border:3px solid #000;border-radius:18px;overflow:hidden;min-height:0}
-.map svg{width:100%;height:100%;display:block}
 .grow1{flex:1}
-.progress{margin:8px 14px 0;height:12px;border:3px solid #000;border-radius:8px;overflow:hidden}
-.progress i{display:block;height:100%;background:#000}
-.cells{margin:10px 14px 4px;border:3px solid #000;border-radius:18px;padding:10px 14px;display:flex;justify-content:space-between;gap:8px;font-weight:700}
-.cells div{flex:none;max-width:60%}.cells div:last-child{flex:1;min-width:0}.cells b{display:block;font-size:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cells i{font-style:normal;font-size:15px}
-.notes{margin:4px 14px;font-size:17px;font-weight:700;text-align:center}
 .msg{flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:0 24px;text-align:center;overflow:auto}
 .msg h1{font-size:42px;margin:0}.msg p{font-size:21px;margin:0;line-height:1.35;white-space:pre-line}
 .col{display:flex;flex-direction:column;gap:10px}
@@ -49,20 +47,19 @@ button.on{background:#000;color:#fff}
 .marks{display:flex;justify-content:center;gap:10px;margin:0 14px 8px;flex-wrap:wrap}
 .marks button{display:flex;align-items:center;gap:6px;padding:6px 12px;font-size:16px;border-radius:20px}
 .marks img{width:24px;height:24px}
-.bar button.fill,.bar button.on{border-radius:14px;padding:6px 12px}
 .sos{flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:0 24px;text-align:center}
 .sosban{background:#000;color:#fff;font-weight:700;font-size:20px;padding:14px;text-align:center}
 .sos .n{font-size:150px;font-weight:700;line-height:1}
 .sos h2{font-size:32px;margin:0}.sos p{font-size:20px;margin:0}
 .sos button.big{padding:22px;font-size:26px}
-.maplab{position:absolute;right:22px;margin-top:6px;background:#fff;font-size:13px;font-weight:700;padding:1px 6px;border:2px solid #000;border-radius:10px}
-.mapw{position:relative;flex:1;display:flex;min-height:0}.mapw .map{flex:1}
+
 </style></head>
-<body><div id="app"></div>
+<body><div id="stage"><div id="app"></div></div>
 <script src="/assets/fengari-web.js"></script>
 <script src="/assets/velin-model.js"></script>
+<script src="/assets/ride.js"></script>
 <script>
-var code = (location.hash.match(/code=([^&]+)/) || [])[1] || "", app = document.getElementById("app");
+var code = (location.hash.match(/code=([^&]+)/) || [])[1] || "", app = document.getElementById("app"), stage = document.getElementById("stage");
 var model = null, shown = "", last = null, lastErr = null, skip = "", bikeOpen = false;
 var placesUntil = 0, appsUntil = 0, placeAsk = "", askUntil = 0, dockAsk = "", levelKeys = ["all", "main", "off"];
 var level = localStorage.getItem("velin_streets") || "all";
@@ -73,73 +70,7 @@ function icon(name) { return '<img src="/assets/icons/' + esc(name) + '.svg" alt
 function btn(label, action, cls) { return '<button class="' + (cls || "") + '" onclick="cmd(\'' + esc(action) + '\')">' + label + '</button>'; }
 function pair(c) { return c._a || c; }
 
-// The route ahead, in metres right/ahead of you, as a bold line; you stand near the bottom.
-function mapSvg(path) {
-  var pts = (path && path.points) || [];
-  if (pts.length < 2) return "";
-  var maxY = 1, maxX = 1;
-  pts.forEach(function (p) { maxY = Math.max(maxY, p[1]); maxX = Math.max(maxX, Math.abs(p[0])); });
-  // The stations around the goal belong in the picture too.
-  (path.docks || []).forEach(function (k) { maxY = Math.max(maxY, Math.min(k.y + 30, maxY * 1.4)); maxX = Math.max(maxX, Math.min(Math.abs(k.x) + 30, maxX * 2)); });
-  var W = 380, H = 460, s = Math.min((H - 90) / maxY, (W / 2 - 24) / maxX, 2);
-  function X(v) { return (W / 2 + v * s).toFixed(1); } function Y(v) { return (H - 50 - v * s).toFixed(1); }
-  var d = pts.map(function (p, i) { return (i ? "L" : "M") + X(p[0]) + " " + Y(p[1]); }).join("");
-  // The streets around, thin behind the route (all, the main ones, or none: tap the map).
-  var st = "";
-  if (level !== "off") (path.streets || []).forEach(function (r) {
-    if (level === "main" && !r.major) return;
-    st += '<path d="' + r.points.map(function (p, i) { return (i ? "L" : "M") + X(p[0]) + " " + Y(p[1]); }).join("") +
-      '" fill="none" stroke="#000" stroke-width="' + (r.major ? 3 : 1.6) + '" stroke-linecap="round" stroke-linejoin="round"/>';
-  });
-  var turn = path.turn ? '<circle cx="' + X(path.turn[0]) + '" cy="' + Y(path.turn[1]) + '" r="14" fill="#fff" stroke="#000" stroke-width="6"/>' : "";
-  // Stations: a black dot with the free docks in it (a ring and 0 when none), the suggested one ringed. Tap to ask.
-  var docks = (path.docks || []).map(function (k) {
-    var cx = Math.max(24, Math.min(W - 24, X(k.x))), cy = Math.max(24, Math.min(H - 24, Y(k.y))), full = k.free > 0;
-    return '<g onclick="event.stopPropagation();dockAsk=\'' + esc(k.id) + '\';draw()">' + (k.best ? '<circle cx="' + cx + '" cy="' + cy + '" r="30" fill="#fff" stroke="#000" stroke-width="4"/>' : "") +
-      '<circle cx="' + cx + '" cy="' + cy + '" r="21" fill="' + (full ? "#000" : "#fff") + '" stroke="' + (full ? "#fff" : "#000") + '" stroke-width="3"' + (full ? "" : ' stroke-dasharray="4 3"') + '/>' +
-      '<text x="' + cx + '" y="' + (cy + 8) + '" text-anchor="middle" font-size="24" font-weight="800" fill="' + (full ? "#fff" : "#000") + '" font-family="sans-serif">' + k.free + '</text></g>';
-  }).join("");
-  var me = '<path d="M' + (W / 2) + ' ' + (H - 76) + 'l16 34l-16-8l-16 8z" fill="#000" stroke="#fff" stroke-width="4"/>';
-  var lab = { all: "All streets", main: "Main streets", off: "No streets" }[level];
-  return '<div class="mapw"><span class="maplab">' + lab + '</span><div class="map" onclick="cycleStreets()"><svg viewBox="0 0 ' + W + ' ' + H +
-    '" preserveAspectRatio="xMidYMax meet">' + st + '<path d="' + d + '" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/><path d="' + d +
-    '" fill="none" stroke="#000" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>' + turn + docks + me + '</svg></div></div>';
-}
 function cycleStreets() { level = levelKeys[(levelKeys.indexOf(level) + 1) % 3]; localStorage.setItem("velin_streets", level); shown = ""; poll(); }
-
-function header(m) {
-  var items = (m.header || []).map(function (h) { return '<span class="' + (h.low ? "low" : "") + '">' + esc(h.text) + '</span>'; });
-  var first = items.shift() || "";
-  var tools = (m.sos_button ? '<button class="fill" onclick="cmd(\'sos/start\')">SOS</button>' : "") +
-    (m.places_button ? '<button class="' + (m.panel ? "on" : "") + '" onclick="toggle(\'places\')">Places</button>' : "") +
-    (m.apps_button ? '<button class="' + (m.apps ? "on" : "") + '" onclick="toggle(\'apps\')">Apps</button>' : "");
-  return '<div class="bar">' + first + '<span class="grow"></span>' + items.join("") + tools +
-    (window.Android ? '<button onclick="Android.close()">Close</button>' : "") + '</div>';
-}
-
-function mediaBlock(m) {
-  if (!m.media) return "";
-  var md = m.media, h = '<div class="media"><div class="text">' + esc(md.text) + '</div>';
-  if (md.controls) {
-    h += '<div class="row">' + btn(md.skip ? "-30s" : "|&lt;&lt;", md.skip ? "media/back30" : "media/prev") + btn(md.playing ? "Pause" : "Play", "media/toggle", "fill") +
-      btn(md.skip ? "+30s" : "&gt;&gt;|", md.skip ? "media/fwd30" : "media/next") + btn("Vol -", "media/voldown") + btn("Vol +", "media/volup") + '</div>';
-  }
-  return h + '</div>';
-}
-
-function bottom(m) {
-  if (m.call) {
-    var c = m.call;
-    return '<div class="call"><b>' + esc(c.name) + '</b><div>' + esc(c.title) + '</div><div class="row">' +
-      (c.ringing ? btn("Decline", "call/decline") + btn("Answer", "call/answer", "fill") : btn("Hang up", "call/decline", "fill")) + '</div></div>';
-  }
-  if (m.message) {
-    var g = m.message;
-    return '<div class="call"><div><b>' + esc(g.from) + '</b></div><div>' + esc(g.text) + '</div><div class="row">' + btn("Dismiss", "message/dismiss") +
-      (g.can_reply ? btn("Reply", "message/reply", "fill") : "") + '</div></div>';
-  }
-  return mediaBlock(m);
-}
 
 var placesAll = false, walkApp = localStorage.getItem("velin_walk") || "";
 function walkWith(b) {
@@ -179,13 +110,14 @@ function pickBlock(p) {
 
 function draw() {
   var ctx = { clock: ("0" + new Date().getHours()).slice(-2) + ":" + ("0" + new Date().getMinutes()).slice(-2), bike_open: bikeOpen,
-    places_open: now() < placesUntil, apps_open: now() < appsUntil, place_ask: now() < askUntil && placeAsk ? placeAsk : null, dock_ask: dockAsk || null };
+    places_open: now() < placesUntil, apps_open: now() < appsUntil, place_ask: now() < askUntil && placeAsk ? placeAsk : null, dock_ask: dockAsk || null,
+    arrow_view: arrowView, now: Math.floor(Date.now() / 1000) };
   if (skip) ctx.pending_skip = skip;
   var m;
-  try { m = window.velin.build(last, lastErr, ctx); } catch (e) { app.innerHTML = '<div class="msg"><h1>Error</h1><p>' + esc(e.message) + '</p></div>'; return; }
+  try { m = window.velin.build(last, lastErr, ctx); } catch (e) { setStage(legacyBox(0, Ride.size().h, '<div class="msg"><h1>Error</h1><p>' + esc(e.message) + "</p></div>"), false); return; }
   model = m;
-  var h = header(m);
-  if (m.mode === "sos") { app.innerHTML = sosScreen(m); shown = ""; return; }
+  var h = "", legacy = true;
+  if (m.mode === "sos") { setStage(legacyBox(0, Ride.size().h, sosScreen(m)), false); shown = ""; return; }
   if (m.confirm && (m.confirm.action || m.confirm.id)) {
     var c = m.confirm, yes = c.action || ("dock/" + c.id);
     h += '<div class="msg"><h1>' + esc(c.title || "Navigate there?") + '</h1><p><b>' + esc(c.name) + '</b></p>' + (c.text ? '<p>' + esc(c.text) + '</p>' : "") + '<div class="col">' +
@@ -202,49 +134,41 @@ function draw() {
     h += '<div class="msg" style="justify-content:flex-start;padding-top:14px"><h1 style="font-size:32px">Apps</h1></div><div class="list">';
     m.apps.forEach(function (a) { h += btn(esc(a.name), "app/" + a.id, "fill"); });
     h += '</div><div class="grow1"></div><div style="padding:10px 14px">' + btn("Back to the ride", "x", "fill").replace("cmd('x')", "toggle('apps')") + '</div>';
-  } else if (m.mode === "nav") {
-    if (m.stale) h += '<div class="stale">' + esc(m.stale) + '</div>';
-    else h += '<div class="card">' + (m.icon ? icon(m.icon) : "") + '<div><div class="dist">' + esc(m.dist_value) + ' <small>' + esc(m.dist_unit) + '</small></div><div class="street">' + esc(m.instruction || m.street) + '</div></div></div>';
-    if (m.banner) h += '<div class="banner">' + esc(m.banner) + '</div>';
-    if (m.marks && m.marks.length) {
-      h += '<div class="marks">' + m.marks.map(function (k) {
-        if (k.kind === "dock") return '<button onclick="dockAsk=\'' + esc(k.id) + '\';draw()"><b style="background:#000;color:#fff;border-radius:50%;min-width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center">' + esc(k.free) + '</b>' + esc(k.dist) + '</button>';
-        return '<button onclick="' + (k.id ? "ask('" + esc(k.id) + "')" : "") + '"><img src="/assets/icons/poi_' + esc(k.kind) + '.svg" alt="" onerror="this.style.display=\'none\'">' + esc(k.dist) + '</button>';
-      }).join("") + '</div>';
-    }
-    if (m.docks && !m.docks.on_map && !m.docks.badges) {
-      h += '<div class="list" style="flex:1"><div class="station">Docks at your destination</div>' + m.docks.rows.slice(0, 3).map(function (d) {
-        return '<button onclick="dockAsk=\'' + esc(d.id) + '\';draw()"><span><b>' + esc(d.free) + '</b> free · ' + esc(d.name) + '<br><small>' + esc(d.bikes) + ' bikes · ' + esc(d.goal) + ' from goal</small></span><span class="fill" style="background:#000;color:#fff;border-radius:16px;padding:6px 14px">Go</span></button>';
-      }).join("") + '</div>';
-    } else {
-      var map = m.path ? mapSvg(m.path) : "";
-      h += map || '<div class="grow1"></div>';
-      var best = null;
-      if (m.docks && m.docks.on_map) m.docks.rows.forEach(function (d) { if (d.id === m.docks.best) best = d; });
-      if (best) h += '<div class="row" style="align-items:center;margin:6px 14px"><div class="station" style="flex:1;text-align:left"><b>' + esc(best.name) + '</b><br><small>' + esc(best.free) + ' free · ' + esc(best.goal) + ' from goal</small></div>' + btn("Go", "dock/" + best.id, "fill") + '</div>';
-    }
-    if (m.progress != null) h += '<div class="progress"><i style="width:' + Math.round(m.progress * 100) + '%"></i></div>';
-    h += '<div class="cells">' + (m.cells || []).map(function (c) {
-      var p = pair(c); return c.action ? '<div>' + btn(esc(p[0]), c.action, "fill") + '</div>' : '<div><b>' + esc(p[1]) + '</b><i>' + esc(p[0]) + '</i></div>';
-    }).join("") + '</div>';
-    (m.notes || []).forEach(function (n) { h += '<div class="notes">' + esc(n) + '</div>'; });
+  } else if (m.bikepick) {
+    h += '<div class="msg"><h1>' + esc(m.title) + '</h1><div class="col">' + pickBlock(m.bikepick) + '</div></div>';
   } else {
-    var places = m.places || [], hasPlaces = places.length > 0;
-    h += '<div class="msg"><h1>' + esc(m.title) + '</h1>';
-    // With places the screen says what to do by showing them: no intro line.
-    if (!hasPlaces) String(m.detail || "").split("\n").forEach(function (l) { if (l) h += '<p>' + esc(l) + '</p>'; });
-    if (m.route_problem) h += '<p><b>' + esc(m.route_problem) + '</b></p>';
-    // Places first (four fit with the bikes below), then the bike chip and its stations.
-    var room = m.bike && !placesAll ? 4 : 99, more = places.length > room;
-    h += '<div class="col">';
-    places.forEach(function (name, i) { if (!more || i < room - 1) h += btn(esc(name), "route/" + i); });
-    if (more) h += '<button onclick="placesAll=true;shown=\'\';draw()">More places ›</button>';
-    if (placesAll && places.length) h += '<button class="fill" onclick="placesAll=false;shown=\'\';draw()">Back</button>';
-    if (!placesAll) h += chipBlock(m);
-    h += '</div></div>';
+    legacy = false; // nav, stale and the ready screen are drawn in the e-reader's look (ride.js)
   }
-  h += bottom(m);
-  if (h !== shown) { app.innerHTML = h; shown = h; }
+  var L = Ride.layout(m, { level: level, legacy: legacy, placesAll: placesAll, walkApp: m.bike ? walkWith(m.bike) : null });
+  var all = L.head + (legacy ? legacyBox(L.bodyY, L.bodyH, h) : L.body) + L.tail;
+  if (all !== shown) { setStage(all, m.dark); shown = all; }
+}
+// The stage holds one screen; legacy screens (not yet in the e-reader's look) sit scaled inside it.
+function legacyBox(y, h, inner) {
+  var z = Ride.size(), k = 520 / z.s;
+  return '<div class="legacy" style="top:' + Ride.px(y) + ";width:" + z.w * k + "px;height:" + h * k + 'px">' + inner + "</div>";
+}
+function setStage(html, dark) { app.innerHTML = html; stage.className = (rot ? "land " : "") + (dark ? "dark" : ""); fit(); }
+function fit() { var w = Ride.size().w * 520 / Ride.size().s; stage.style.setProperty("--k", stage.getBoundingClientRect().width / w); }
+window.addEventListener("resize", fit);
+var rot = localStorage.getItem("velin_rot") === "1", arrowView = false;
+Ride.dims(rot ? 1448 : 1072, rot ? 1072 : 1448);
+function rotate() { rot = !rot; localStorage.setItem("velin_rot", rot ? "1" : "0"); Ride.dims(rot ? 1448 : 1072, rot ? 1072 : 1448); shown = ""; draw(); }
+// What a tap on the e-reader's screen regions does (RideScreen:onTapControl); everything else goes to the phone as a command.
+function tap(a, e) {
+  if (e) e.stopPropagation();
+  if (a === "close") { if (window.Android) Android.close(); }
+  else if (a === "rotate") rotate();
+  else if (a === "places" || a === "apps") toggle(a);
+  else if (a === "map") { arrowView = !arrowView; shown = ""; draw(); }
+  else if (a === "cycle") cycleStreets();
+  else if (a === "places/more" || a === "places/back") { placesAll = a === "places/more"; shown = ""; draw(); }
+  else if (a === "bike") { bikeOpen = true; shown = ""; draw(); }
+  else if (a === "settings") { /* step 2: the phone's settings are in the Velin app for now */ }
+  else if (a === "sos") cmd("sos/start");
+  else if (/^placeask\//.test(a)) ask(a.slice(9));
+  else if (/^dockask\//.test(a)) { dockAsk = a.slice(8); shown = ""; draw(); }
+  else cmd(a);
 }
 
 function sosScreen(m) {
@@ -283,9 +207,11 @@ function poll() { req("GET", level === "off" ? "/state" : "/state?map=1", functi
 function cmd(a) { if (/^skip\//.test(a)) skip = a.slice(5); if (/^(place|dock|app)\//.test(a)) { placeAsk = ""; dockAsk = ""; appsUntil = 0; } req("POST", "/" + a, function (st, err) { if (st) { last = st; lastErr = null; } draw(); }); }
 
 // navstate.lua comes from the server: the same file the e-reader runs.
-fetch("/assets/navstate.lua").then(function (r) { return r.text(); }).then(function (src) {
+// The fonts are measured to lay the screen out, so they load first (a missing font only costs the exact look).
+var fonts = document.fonts ? Promise.all(['400 20px "Noto Sans"', '700 20px "Noto Sans"'].map(function (f) { return document.fonts.load(f); })).catch(function () {}) : Promise.resolve();
+fonts.then(function () { return fetch("/assets/navstate.lua"); }).then(function (r) { return r.text(); }).then(function (src) {
   window.velin = new VelinModel.Model(src);
   setInterval(function () { if (model && model.mode === "sos") poll(); }, 1000);
   setInterval(poll, 2000); poll();
-}).catch(function (e) { app.innerHTML = '<div class="msg"><h1>Not loaded</h1><p>' + esc(e.message) + '</p></div>'; });
+}).catch(function (e) { setStage(legacyBox(0, Ride.size().h, '<div class="msg"><h1>Not loaded</h1><p>' + esc(e.message) + "</p></div>"), false); });
 </script></body></html>

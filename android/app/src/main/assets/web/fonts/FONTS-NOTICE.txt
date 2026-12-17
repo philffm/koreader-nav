@@ -1,0 +1,5 @@
+NotoSans-Regular.ttf and NotoSans-Bold.ttf: Noto Sans, Copyright 2018 The Noto Project Authors,
+licensed under the SIL Open Font License 1.1 (see OFL.txt). They are the files KOReader uses for the
+e-reader's ride screen (taken unchanged from KOReader's fonts/noto folder), so the phone's ride view
+draws the same letters. The page loads them from /assets/fonts/ (no web font links: the phone works offline).
+To use another font, change the one --font line in index.html.

@@ -132,7 +132,7 @@ final class StateServer {
                     && (page = source.asset(path.substring(8))) != null) {
                 String name = path.substring(path.lastIndexOf('.') + 1);
                 respond(out, "200 OK", name.equals("js") ? "text/javascript; charset=utf-8" : name.equals("svg") ? "image/svg+xml"
-                        : "text/plain; charset=utf-8", page);
+                        : name.equals("ttf") ? "font/ttf" : "text/plain; charset=utf-8", page);
             } else if (!paired(c.getInetAddress(), code)) {
                 respond(out, "401 Unauthorized", "text/plain; charset=utf-8", "Pairing code needed\n");
             } else if ("GET".equals(parts[0]) && "/state".equals(path)) {

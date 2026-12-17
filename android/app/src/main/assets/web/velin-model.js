@@ -5,7 +5,9 @@
   var fg = root.fengari || (typeof require === "function" ? require("fengari") : null);
   var lua = fg.lua, lauxlib = fg.lauxlib, lualib = fg.lualib, to = fg.to_luastring, from = fg.to_jsstring;
 
+  // navstate.lua is written for LuaJIT (the e-reader); Fengari is Lua 5.3, which has no math.atan2: give it one.
   var SERIALISE = [
+    'math.atan2 = math.atan2 or function(y, x) return math.atan(y, x) end',
     'local NavState = load(NAVSTATE_SRC, "navstate")()',
     'local function enc(v)',
     '  local t = type(v)',
@@ -36,7 +38,7 @@
   function push(L, v) {
     if (v === null || v === undefined) { lua.lua_pushnil(L); return; }
     switch (typeof v) {
-      case "number": lua.lua_pushnumber(L, v); return;
+      case "number": if ((v | 0) === v) lua.lua_pushinteger(L, v); else lua.lua_pushnumber(L, v); return; // small whole numbers stay integers: "Exit 2", not "Exit 2.0" as Lua 5.3 prints a float
       case "boolean": lua.lua_pushboolean(L, v ? 1 : 0); return;
       case "string": lua.lua_pushstring(L, to(v)); return;
     }
