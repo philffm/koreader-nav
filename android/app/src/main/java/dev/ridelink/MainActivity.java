@@ -156,7 +156,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void show(int which) {
         tab = which;
-        heading.setText(new String[]{"Velin", "On the e-reader", "Places", "Backup", "Emergency"}[which]);
+        heading.setText(new String[]{"Velin Ride", "On the e-reader", "Places", "Backup", "Emergency"}[which]);
         View old = content.getChildAt(0);
         int scroll = old instanceof ScrollView && Integer.valueOf(which).equals(old.getTag()) ? old.getScrollY() : 0;
         content.removeAllViews();
@@ -497,7 +497,7 @@ public class MainActivity extends AppCompatActivity {
             all.add(to, all.remove(from));
             Places.save(this, all);
         });
-        note(page, "To add one: in CoMaps, open a place, then Share → Velin. Up to " + Places.MAX + ".");
+        note(page, "To add one: in CoMaps, open a place, then Share → Save place for e-reader. Up to " + Places.MAX + ".");
     }
 
     // ---- Areas kept on the phone ----

@@ -329,7 +329,7 @@ public class RideLinkService extends Service {
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("Velin is on")
+                .setContentTitle("Velin Ride is on")
                 .setContentText("Sharing CoMaps directions with your e-reader (port " + StateServer.PORT + ")")
                 .setContentIntent(open)
                 .setOngoing(true)

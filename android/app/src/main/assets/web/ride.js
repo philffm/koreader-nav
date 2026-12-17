@@ -93,7 +93,7 @@
   }
 
   // ---- the stats card with the progress rider (statsCard, Rider) ----
-  function riderName() { return localStorage.getItem("velin_rider") || "race"; }
+  function riderName() { return store.get("velin_rider") || "race"; }
   function riderH(progress, profile) {
     if (profile) return flo(S * 0.12);
     return progress != null && riderName() !== "none" ? flo(S * 0.06) : 0;
@@ -155,12 +155,14 @@
   }
 
   // ---- the map (RouteLine) ----
-  function routeMap(path, w, h, t, withPlaces, lvl) {
+  var pan = { x: 0, y: 0 };  // how far the big map was dragged, in e-reader pixels
+  function routeMap(path, w, h, t, withPlaces, lvl, off) {
+    off = off || { x: 0, y: 0 };
     var margin = t * 3, far = 150, side = 40, pts = path.points, docks = path.docks || [];
     pts.forEach(function (p) { far = max(far, p[1]); side = max(side, Math.abs(p[0])); });
     docks.forEach(function (d) { far = max(far, min(d.y + 30, far * 1.4)); side = max(side, min(Math.abs(d.x) + 30, side * 2)); });
     var scale = min((h - 2 * margin) / far, (w / 2 - margin) / side);
-    function to(px, py) { return [flo(w / 2 + px * scale), flo(h - margin - py * scale)]; }
+    function to(px, py) { return [flo(w / 2 + px * scale + off.x), flo(h - margin - py * scale + off.y)]; }
     function poly(list) { return list.map(function (p) { var q = to(p[0], p[1]); return q[0] + "," + q[1]; }).join(" "); }
     var r = max(2, flo(t / 2)), svg = "", streets = (path.streets || []).filter(function (s) { return lvl === "all" || (lvl === "main" && s.major); });
     if (lvl === "off") streets = [];
@@ -381,7 +383,10 @@
     html += card(MARGIN, y + flo(MARGIN / 2), W - 2 * MARGIN, topH - MARGIN, flo(S * 0.06), 0, true, turn, "", "map");
     var mp = y + topH;
     // A tap on the map itself cycles the streets (the Kindle sets that in its menu); on the card it switches the view.
-    html += box(0, mp, W, mapH, "overflow:hidden;background:#fff", routeMap(m.path, W, mapH, flo(S * 0.026), true, lvl), "", "cycle");
+    var moved = pan.x !== 0 || pan.y !== 0, rb = flo(S * 0.11);
+    html += box(0, mp, W, mapH, "overflow:hidden;background:#fff;touch-action:none", box(0, 0, W, mapH, "", routeMap(m.path, W, mapH, flo(S * 0.026), true, lvl, pan), "mapin"), "pan", "cycle");
+    if (moved) html += box(W - rb - MARGIN, mp + mapH - rb - MARGIN, rb, rb, "border-radius:50%;background:#fff;box-shadow:inset 0 0 0 " + P(max(3, LINE)) + " #000",
+      '<svg viewBox="0 0 24 24" style="width:60%;height:60%"><circle cx="12" cy="12" r="5" fill="none" stroke="#000" stroke-width="2"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5" stroke="#000" stroke-width="2"/></svg>', "ctr", "recenter");
     var cy = mp + mapH;
     if (note) { html += box(0, cy, W, noteH, "", ctext(note, 0.038, true, W - 2 * pad), "ctr"); cy += noteH; }
     if (best) { html += dockBar(best, cy, barH); cy += barH; }
@@ -586,5 +591,5 @@
     return { head: head, body: body, tail: tail, bodyY: bodyY, bodyH: bodyH, native: native };
   }
 
-  root.Ride = { layout: layout, px: P, dims: dims, size: function () { return { w: W, h: H, s: S }; }, esc: esc };
+  root.Ride = { pan: pan, layout: layout, px: P, dims: dims, size: function () { return { w: W, h: H, s: S }; }, esc: esc };
 })(window);
