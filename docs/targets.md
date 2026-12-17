@@ -62,7 +62,8 @@ Folders that already exist are not moved.
 | Kobo, Tolino with KOReader | B | expected to work, not tested |
 | Kindle with Palm OS (PumpkinOS) | B | built, never run on a device |
 | Old tablets, Android e-ink (Boox Go, Palma and similar) | A | works through the web page, not tested on each |
-| Xteink X4 Pro, X4, X3 (ESP32, CrossPoint firmware) | C | planned, see [esp32/README.md](../esp32/README.md) |
+| Xteink X4, X3 (ESP32-C3, CrossPoint firmware) | C | planned, see [esp32/README.md](../esp32/README.md) |
+| Xteink X4 Pro | C | wanted, but chip and CrossPoint support are not confirmed |
 | Boox Picco, Metalio INK 4 | – | not planned (no sideloading, no front light) |
 | PocketBook Q | A or – | unknown whether it has a browser; check before deciding |
 

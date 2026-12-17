@@ -2,8 +2,10 @@
 
 Planned. Nothing here runs yet, and no device has been tested.
 
-This folder is for the ESP32 based pocket e-readers that run community firmware. First target:
-**Xteink X4 Pro** (4.3 inch, front light, touch), then the **X4** and **X3** on the same code.
+This folder is for the ESP32 based pocket e-readers that run community firmware. The devices known to work with the
+CrossPoint firmware are the **Xteink X4** (480 x 800) and **X3**. The **X4 Pro** (front light, touch) is the one most
+buyers will want, but its chip is reported as ESP32-S3 (not confirmed) where the X4 uses an ESP32-C3, and CrossPoint
+support for it is not confirmed. So the Pro may need its own board folder, not just a new name.
 The level and the reasoning are in [docs/targets.md](../docs/targets.md): this is a level C target, a thin client that
 fetches a finished screen model from the phone and draws it.
 
@@ -21,7 +23,7 @@ esp32/
 
 ## Before any firmware is written
 
-1. **Buy the device** and check the CrossPoint supported-devices list for the exact model.
+1. **Buy the device** only after checking the CrossPoint repository (issues and releases) for that exact model. Today that means the X4 or X3.
 2. **Check what the firmware lets a program do**: network access, own screens, its plug-in or app format.
    This decides how much work the client is.
 3. **Decide where the model is built** (phone `GET /model` or Lua on the chip), see docs/targets.md.
