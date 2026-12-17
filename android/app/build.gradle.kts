@@ -22,6 +22,21 @@ android {
         versionName = "0.2.1"
     }
 
+    // "full" is the GitHub build with the SOS texts. "play" is the Google Play build until the SMS permission
+    // declaration is approved: SEND_SMS is removed from its manifest (src/play) and the SOS setup page is hidden.
+    flavorDimensions += "dist"
+    productFlavors {
+        create("full") {
+            dimension = "dist"
+            buildConfigField("boolean", "SMS_SOS", "true")
+        }
+        create("play") {
+            dimension = "dist"
+            buildConfigField("boolean", "SMS_SOS", "false")
+        }
+    }
+    buildFeatures { buildConfig = true }
+
     signingConfigs {
         if (signing.containsKey("storeFile")) {
             create("release") {

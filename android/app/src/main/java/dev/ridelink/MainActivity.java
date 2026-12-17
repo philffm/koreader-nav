@@ -617,6 +617,11 @@ public class MainActivity extends AppCompatActivity {
     // ---- Emergency ----
 
     private void emergency(LinearLayout page) {
+        if (!BuildConfig.SMS_SOS) {
+            note(page, "The emergency texts are not part of this version of the app yet. "
+                    + "Until then, call the local emergency number yourself.");
+            return;
+        }
         note(page, "Hold SOS on the e-reader for 3 seconds. After a short countdown this phone texts your contacts "
                 + "your position, then updates it every minute until you stop it. It adds to the emergency call, it does not replace it.");
         permission(page, "Send SMS", "Needed to text your contacts from this phone", Sos.hasSmsPermission(this),
