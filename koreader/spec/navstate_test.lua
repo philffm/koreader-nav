@@ -526,7 +526,7 @@ end
 
 do   -- how many streets: all, main, off
     local function store(v) return { readSetting = function(_, k) return v[k] end } end
-    check("streets default", NavState.streetLevel(store({})), "all")
+    check("streets default", NavState.streetLevel(store({})), "off")
     check("streets old switch off", NavState.streetLevel(store({ ridedisplay_streets = false })), "off")
     check("streets level main", NavState.streetLevel(store({ ridedisplay_street_level = "main" })), "main")
     check("streets cycle", NavState.nextStreetLevel("all") .. NavState.nextStreetLevel("main") .. NavState.nextStreetLevel("off"), "mainoffall")

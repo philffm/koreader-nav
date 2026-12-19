@@ -251,6 +251,11 @@ final class Ride {
     /** The streets around, in the frame of the current route preview (null without one). */
     JSONArray streetsOut() { return streetsOut; }
 
+    /** A display with its street map switched on asked for the state; without that, no streets are loaded. */
+    void streetsAsked() { streetsAskedAt = System.currentTimeMillis(); }
+
+    private volatile long streetsAskedAt;
+
     private void path(JSONObject state, Location at, long now) throws JSONException {
         streetsOut = null;
         if (route.size() < 2) return;
@@ -306,8 +311,11 @@ final class Ride {
             double[] p = pointAt(lengths, here + turn);
             out.put("turn", f.point(p[0], p[1]));
         }
-        if (at != null) Streets.want(at.getLatitude(), at.getLongitude());
-        streetsOut = streets(f); // only for readers that ask for the map: see RideLinkService
+        // Off by default on every display: no street map asked for, no position sent to Overpass.
+        if (System.currentTimeMillis() - streetsAskedAt < 30_000) {
+            if (at != null) Streets.want(at.getLatitude(), at.getLongitude());
+            streetsOut = streets(f); // only for readers that ask for the map: see RideLinkService
+        }
         state.put("path", out);
         frame = f;
     }

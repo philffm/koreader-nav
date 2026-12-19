@@ -102,7 +102,7 @@ static void parse(void) {
   mode_ = "message"; title = "Connecting..."; icon = dist = unit = banner = stale = progress = "";
   nhead = ndetail = ninstr = ncell = nplace = nnote = 0;
   hasMedia = hasCall = hasMsg = hasConfirm = false;
-  nrt = nst = 0; hasTurn = false; lvl = "all"; mapTop = 0; youX = 201; youY = 234;
+  nrt = nst = 0; hasTurn = false; lvl = "off"; mapTop = 0; youX = 201; youY = 234;
   ndk = npl = nmk = 0; hasDbest = false; modelDark = hasQBtn = hasQueue = false; nqrow = 0; npf = 0; hasClimb = false; rprob = "";
   hasPin = hasAppsBtn = hasPanel = hasApps = false; nprow = narow = 0; pempty = "";
   hasSos = hasSosBtn = false; sosPhase = sosLeft = sosTo = sosNum = sosSent = ""; sosDial = false;
@@ -358,7 +358,7 @@ static void drawSettings(void) {
   readFile(BASE "/streets", sv, sizeof(sv));
   StrPrintF(t, "Night mode: %s", night == 'n' ? "On" : night == 'o' ? "Off" : "Auto");
   button(B_SNIGHT, t, 30, y, W - 60, 46, false); y += 58;
-  StrPrintF(t, "Streets on the map: %s", sv[0] == 'o' ? "None" : sv[0] == 'm' ? "Main" : "All");
+  StrPrintF(t, "Streets on the map: %s", sv[0] == 'a' ? "All" : sv[0] == 'm' ? "Main" : "None");
   button(B_SSTREETS, t, 30, y, W - 60, 46, false); y += 58;
   button(B_SPAIR, "Phone address and pairing code", 30, y, W - 60, 46, false); y += 58;
   wrapC("The phone is found on its hotspot by itself.", y, stdFont); y += 32;
@@ -832,7 +832,7 @@ static void tap(Coord x, Coord y) {
   else if (k->id == B_SSTREETS) {
     char sv[8]; const char *next;
     readFile(BASE "/streets", sv, sizeof(sv));
-    next = sv[0] == 'm' ? "off\n" : sv[0] == 'o' ? "all\n" : "main\n";
+    next = sv[0] == 'a' ? "main\n" : sv[0] == 'm' ? "off\n" : "all\n";
     kWriteFile(BASE, BASE "/streets", next, StrLen(next)); refresh(true);
   }
   else if (k->id == B_SPAIR) { setup(); refresh(true); }

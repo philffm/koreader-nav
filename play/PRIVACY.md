@@ -15,10 +15,10 @@ Velin uses your location to start routes, to show the rain warning, to look up n
 To work, the app sends requests that contain a rounded position or a search term to these public services:
 - Open-Meteo (api.open-meteo.com): weather and elevation.
 - Nominatim / OpenStreetMap (nominatim.openstreetmap.org): searching places and addresses.
-- Overpass API (overpass.private.coffee, ovp.dresel.systems): nearby places such as water, cafes and toilets, and the street lines behind the route.
+- Overpass API (overpass.private.coffee, ovp.dresel.systems): nearby places such as water, cafes and toilets, and, if switched on, the street lines behind the route.
 - CityBikes (api.citybik.es): bike-share stations and free docks.
 - Google (maps.app.goo.gl and google.com short links): only when you share a place from a map app to Velin Ride; the app follows the short link to read the coordinates and never follows a redirect that leaves Google.
-- Overpass also provides the street lines for the map drawn on the display.
+- The street lines are only loaded when you switch the street map on (it is off by default); the position is then rounded to about 100 m.
 These services see your IP address and the request. Their own privacy policies apply.
 
 ## Emergency button (SMS)

@@ -55,7 +55,7 @@ while :; do
     done < $T/request
   fi
   status=000
-  q=map=1; [ "$lvl" = off ] && q=   # no streets wanted: do not ask for them
+  q=; case $lvl in all|main) q=map=1;; esac   # off unless chosen: do not ask for streets
   [ -n "$seq" ] && q="${q:+$q&}since=$seq"
   [ -n "$host" ] && status=$(curl -s -m 3 -H "X-RideLink-Code: $code" -o $T/new -w '%{http_code}' "http://$host/state${q:+?$q}")
   now=$(date +%s)

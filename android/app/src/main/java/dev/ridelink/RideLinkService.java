@@ -125,6 +125,7 @@ public class RideLinkService extends Service {
             }
             @Override public String json(boolean map) {
                 String body = json();
+                if (map && ride != null) ride.streetsAsked();
                 return map && latestMapJson != null ? latestMapJson : body;
             }
             @Override public byte[] turnPng() { return NotificationNav.turnPng(); }

@@ -73,7 +73,7 @@ var store = (function () {
 var code = (location.hash.match(/code=([^&]+)/) || [])[1] || "", app = document.getElementById("app"), stage = document.getElementById("stage");
 var model = null, shown = "", last = null, lastErr = null, skip = "", bikeOpen = false;
 var placesUntil = 0, appsUntil = 0, placeAsk = "", askUntil = 0, dockAsk = "", levelKeys = ["all", "main", "off"];
-var level = store.get("velin_streets") || "all";
+var level = store.get("velin_streets") || "off";
 function now() { return Date.now(); }
 
 function esc(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }

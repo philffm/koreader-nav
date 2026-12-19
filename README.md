@@ -137,7 +137,7 @@ More devices (any browser, ESP32 e-readers such as the Xteink X4 Pro) and how a 
 - **Shelter** when rain is coming, **bike parking** near the goal.
 - **Shops** on the pin button: bakery, supermarket, bike shop, air pump, station. Opening hours aren’t checked.
 - **Elevation profile** with a card before climbs (optional, CoMaps only).
-- **Route line** (CoMaps): your way ahead, large, with places beside it; tap for the big arrow. The streets around you are drawn thin behind it ("Street map" in the reader's Screen settings: all streets, main streets only, or off; OpenStreetMap through the phone).
+- **Route line** (CoMaps): your way ahead, large, with places beside it; tap for the big arrow. The streets around you are drawn thin behind it ("Street map" in the reader's Screen settings: all streets, main streets only, or off (the default); OpenStreetMap through the phone).
 - **Start Strava** (off by default, switch it on in Velin → Display): a button next to the arrival time starts a ride recording on the phone. Stop and save in Strava.
 - **App screen** (off by default): pick up to six apps in Velin → Display, then the tiles button in the top bar opens them on the phone.
 - **Ride to a place**: tap water, café, toilets… (around the arrow, on the route line or in the pin list), confirm, and CoMaps plans the way there.
@@ -233,6 +233,8 @@ On home Wi-Fi instead of a hotspot, enter the phone's address under Velin → **
   overloaded; Velin then waits longer between tries.
 - The elevation profile is **off by default**. Switched on, points along your route (to about 100 m) go to
   [Open-Meteo](https://open-meteo.com), including roughly where you start and where you’re going.
+- The street map is **off by default**. Switched on (on any display), the phone sends your position (to about 100 m) to the
+  same Overpass servers to load the streets within 700 m, again every few hundred metres.
 - Places on the way are looked up in [OpenStreetMap](https://www.openstreetmap.org) (Overpass API at ovp.dresel.systems, or overpass.private.coffee if that fails) with your location rounded
   to about 1 km, and free docks at [CityBikes](https://citybik.es). Switch them off in Velin under “Show on the way”.
 

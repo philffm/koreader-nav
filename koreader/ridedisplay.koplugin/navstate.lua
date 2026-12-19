@@ -450,13 +450,12 @@ local function clipSegment(ax, ay, bx, by, w, h)
     return ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy
 end
 
---- How many streets to show: "all", "main" or "off" (the older on/off switch still counts).
+--- How many streets to show: "all", "main" or "off". Off unless chosen, so nothing is looked up unasked.
 -- `settings` is anything with readSetting (KOReader's G_reader_settings, or a stand-in).
 function NavState.streetLevel(settings)
     local v = settings and settings:readSetting("ridedisplay_street_level")
     if v == "all" or v == "main" or v == "off" then return v end
-    if settings and settings:readSetting("ridedisplay_streets") == false then return "off" end
-    return "all"
+    return "off"
 end
 function NavState.nextStreetLevel(level) return ({ all = "main", main = "off", off = "all" })[level] or "all" end
 function NavState.filterStreets(streets, level)

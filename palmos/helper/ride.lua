@@ -76,7 +76,7 @@ local function put(...)
 end
 
 local MAP_W, MAP_H = 402, 186
-local street_level = "all"
+local street_level = "off"
 local s_state
 local model
 if mode == "error" then
@@ -90,7 +90,7 @@ else
   s_state = state
   local age, skip = tonumber(arg[3] or ""), arg[4]
   local ui, ask, level = arg[5] or "", arg[6] or "", arg[7] or ""
-  if level ~= "main" and level ~= "off" then level = "all" end
+  if level ~= "main" and level ~= "all" then level = "off" end
   street_level = level
   -- "d:<id>" is a station being asked about, a plain id a place
   local ctx = { now = os.time(), pending_skip = skip ~= "" and skip or nil, places_open = ui == "places", apps_open = ui == "apps", queue_open = ui == "queue",
