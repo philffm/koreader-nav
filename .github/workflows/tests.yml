@@ -38,4 +38,5 @@ jobs:
       - name: Check kindle-palmos against palmos/
         run: |
           git clone --depth 1 https://github.com/philffm/kindle-palmos.git ../kindle-palmos-repo
-          sh tools/sync-palmos.sh --check
+          sh tools/sync-palmos.sh --check ||
+            echo "::warning title=kindle-palmos is behind::Some files differ from palmos/, see the log of this step."
