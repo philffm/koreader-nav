@@ -18,8 +18,8 @@ android {
         applicationId = "eu.byphil.velin"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.2.1"
+        versionCode = 5
+        versionName = "0.2.2"
     }
 
     // "full" is the GitHub build with the SOS texts. "play" is the Google Play build until the SMS permission
